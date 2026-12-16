@@ -172,7 +172,7 @@ async function speichern() {
     toast(TEXTE.aenderungenGespeichert);
     return;
   }
-  const teil = { id: neueId(), bild: s.bild, kategorie: s.kategorie, form: s.form || null, farbe: s.farbe, getragen: !!s.getragen, anpassung: s.anpassung, datum: Date.now() };
+  const teil = { id: neueId(), look: 1, bild: s.bild, kategorie: s.kategorie, form: s.form || null, farbe: s.farbe, getragen: !!s.getragen, anpassung: s.anpassung, datum: Date.now() };
   zustand.teile.push(teil);
   s.letzteId = teil.id;
   s.schritt = 'fertig';

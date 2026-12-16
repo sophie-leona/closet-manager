@@ -186,7 +186,7 @@ h1.klein { font-size: 20px; }
 .zone { position: absolute; display: block; padding: 0; }
 .zone img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(var(--schattenfarbe), .15)); }
 /* angezogene Teile: Ebenen in Puppengröße */
-.figur .ebene { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .28)); }
+.figur .ebene { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: contrast(1.04) brightness(1.02) drop-shadow(0 1px 1.5px rgba(0, 0, 0, .22)); }
 .zone.tippflaeche { background: none; border: 0; }
 .zone-leer {
   display: grid;
@@ -255,6 +255,7 @@ h1.klein { font-size: 20px; }
 .knopf-rund svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .knopf-rund.an { background: var(--akzent); border-color: var(--akzent); color: var(--auf-akzent); }
 .knopf-rund.an svg { fill: currentColor; }
+.knopf-rund.stecken.an svg { fill: none; }
 .knopf-rund.puls { animation: puls .4s ease; }
 
 /* ---------- Leere Zustände ---------- */

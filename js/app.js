@@ -3,6 +3,7 @@ import { zustand, app } from './zustand.js';
 import { TEXTE } from './einstellungen.js';
 import { BEISPIEL_TEILE, BEISPIEL_OUTFITS, BEISPIEL_VERSION } from './beispiel.js';
 import { alleVorbereiten } from './anziehen.js';
+import { teilVerschoenern } from './produktfoto.js';
 import { uiStart, toast } from './ui.js';
 import * as speicher from './speicher.js';
 import * as outfit from './outfit.js';
@@ -103,6 +104,15 @@ async function start() {
       zustand.outfits = await speicher.alle('outfits');
     } else {
       await app.beispielLaden();
+    }
+    // ältere eigene Scans bekommen einmal den Produktfoto-Look (geglättet, Licht, Weiß)
+    for (const teil of zustand.teile) {
+      if (teil.look || teil.ki || String(teil.id).startsWith('b-')) continue;
+      try {
+        teil.bild = await teilVerschoenern(teil.bild);
+        teil.look = 1;
+        await speicher.speichere('teile', teil);
+      } catch (e) { console.warn('Verschönern übersprungen', e); }
     }
     // alle Teile einmal an die Puppe anziehen, damit das Swipen danach sofort geht
     await alleVorbereiten(zustand.teile);

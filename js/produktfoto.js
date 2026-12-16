@@ -110,6 +110,7 @@ export function produktfoto(p, W, H, hinten) {
     p[i * 4 + 2] = Math.min(255, p[i * 4 + 2] * f);
   }
   const neutral = weissUndGrau(p, m, N, schutz, !!(weiss && weiss.fr));
+  leuchten(p, m, N, !neutral || !!neutral.farbig);
   return { weiss, neutral, schutzAnteil: +mittelWert(schutz, m).toFixed(2) };
 }
 
@@ -173,6 +174,30 @@ function weissUndGrau(p, m, N, schutz, schonAbgeglichen) {
   return { stich: +stich.toFixed(3), heben: +heben.toFixed(2) };
 }
 
+// Shooting-Look: Farben kräftiger (blasse mehr als schon kräftige), leichte S-Kurve für Brillanz,
+// tiefe Schatten etwas aufhellen (schwarze Jeans sollen nicht absaufen). Graue Teile bleiben farblos.
+function leuchten(p, m, N, farbig) {
+  for (let i = 0; i < N; i++) {
+    if (m[i] === 0) continue;
+    let r = p[i * 4] / 255, g = p[i * 4 + 1] / 255, b = p[i * 4 + 2] / 255;
+    const y = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (farbig) {
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      const sat = mx > 0 ? (mx - mn) / mx : 0;
+      const k = 1 + 0.22 * (1 - sat);           // Vibrance: blasse Farben stärker
+      r = y + (r - y) * k; g = y + (g - y) * k; b = y + (b - y) * k;
+    }
+    // Tonkurve auf die Helligkeit: sanftes S plus Schatten-Aufhellung
+    const s = y * y * (3 - 2 * y);
+    let y2 = y + (s - y) * 0.18;
+    y2 += 0.035 * Math.pow(1 - y2, 4);
+    const f = y > 0.004 ? y2 / y : 1;
+    p[i * 4] = Math.max(0, Math.min(255, r * f * 255));
+    p[i * 4 + 1] = Math.max(0, Math.min(255, g * f * 255));
+    p[i * 4 + 2] = Math.max(0, Math.min(255, b * f * 255));
+  }
+}
+
 // ---- Hilfen ----
 const glatt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -220,4 +245,20 @@ function zeile(a, start, schritt, n, r, t) {
     if (rein < n) s += a[start + rein * schritt];
   }
   for (let i = 0; i < n; i++) a[start + i * schritt] = t[i];
+}
+
+// Für schon gespeicherte Teile (vor dem Produktfoto-Look gescannt): einmal nachträglich verschönern.
+// Ohne Hintergrund gibt es keinen Weißabgleich am Untergrund, der Rest (Glätten, Licht, Weiß) klappt.
+export async function teilVerschoenern(bildUrl) {
+  const bild = new Image();
+  bild.src = bildUrl;
+  await bild.decode();
+  const c = document.createElement('canvas');
+  c.width = bild.naturalWidth; c.height = bild.naturalHeight;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bild, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height);
+  produktfoto(d.data, c.width, c.height, null);
+  ctx.putImageData(d, 0, 0);
+  return c.toDataURL('image/png');
 }

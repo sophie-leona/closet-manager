@@ -157,8 +157,9 @@ function schattieren(c, uVon, staerke = 1) {
       if (!a[i]) continue;
       const u = uVon(x, y);
       let f = 1;
-      if (u !== null) f = 1.06 - 0.34 * Math.pow(Math.min(1, Math.abs(u)), 2.2);
-      f *= 1 - 0.3 * (1 - rand[i] / 255);
+      // Shooting-Licht: weich und frontal, die Seiten laufen nur sanft ins Dunkle
+      if (u !== null) f = 1.05 - 0.2 * Math.pow(Math.min(1, Math.abs(u)), 2.4);
+      f *= 1 - 0.16 * (1 - rand[i] / 255);
       f = 1 + (f - 1) * staerke;
       const heben = f > 1 ? (f - 1) * 70 : 0;   // dunkle Stoffe in der Mitte etwas aufhellen
       p[i * 4] = Math.min(255, p[i * 4] * f + heben);
@@ -737,8 +738,25 @@ export function ebenenFuer(teil) {
   if (!art) return Promise.resolve(null);
   // Teil wurde schon von der KI an der Puppe angezogen: fertige Ebene benutzen
   if (teil.ki) {
-    const fertig = [{ name: 'ki', url: teil.ki, z: art === 'hose' ? EBENE.hose : art === 'schuhe' ? EBENE.schuhe : EBENE.aermel }];
-    const v = Promise.resolve(fertig); v.fertig = fertig; return v;
+    const kk = 'ki|' + teil.id + '|' + teil.ki.length;
+    if (!cache.has(kk)) {
+      const fertig = [{ name: 'ki', url: teil.ki, z: art === 'hose' ? EBENE.hose : art === 'schuhe' ? EBENE.schuhe : EBENE.aermel }];
+      // Saum bzw. Bund auch bei fertigen Bildern messen (für das Zusammenspiel im Outfit)
+      const v = (async () => {
+        if (art === 'oben' || art === 'hose') {
+          try {
+            const bild = new Image(); bild.src = teil.ki; await bild.decode();
+            const c = leinwand(); c.getContext('2d').drawImage(bild, 0, 0, BW, BH);
+            Object.assign(fertig[0], kantenMessen({ name: art === 'hose' ? 'hose' : 'rumpf', c }));
+          } catch {}
+        }
+        v.fertig = fertig;
+        return fertig;
+      })();
+      v.fertig = art === 'oben' || art === 'hose' ? null : fertig;
+      cache.set(kk, v);
+    }
+    return cache.get(kk);
   }
   const k = schluessel(teil);
   if (!cache.has(k)) {
@@ -751,7 +769,7 @@ export function ebenenFuer(teil) {
         : oberteilAnziehen(q, opt, anp);
       return Promise.all(ebenen.map(async (e) => {
         const blob = await new Promise((ok) => e.c.toBlob(ok, 'image/png'));
-        return { name: e.name, z: e.z, url: URL.createObjectURL(blob) };
+        return { name: e.name, z: e.z, url: URL.createObjectURL(blob), ...kantenMessen(e) };
       }));
     })();
     versprechen.fertig = null;
@@ -761,7 +779,23 @@ export function ebenenFuer(teil) {
   return cache.get(k);
 }
 
+// Für das Zusammenspiel im Outfit: Wo endet das Oberteil unten (je Spalte), wo beginnt die Hose oben?
+// Angaben in Puppen-Einheiten (RIG: 200 breit, 500 hoch), Spalten im Abstand von 2.
+function kantenMessen(e) {
+  if (e.name !== 'rumpf' && e.name !== 'hose') return {};
+  const { data } = e.c.getContext('2d').getImageData(0, 0, BW, BH);
+  const spalten = [];
+  for (let x = 0; x <= RIG.breite; x += 2) {
+    const px = Math.min(BW - 1, Math.round(x * A));
+    let wert = null;
+    if (e.name === 'rumpf') { for (let py = BH - 1; py >= 0; py--) if (data[(py * BW + px) * 4 + 3] > 128) { wert = py / A; break; } }
+    else { for (let py = 0; py < BH; py++) if (data[(py * BW + px) * 4 + 3] > 128) { wert = py / A; break; } }
+    spalten.push(wert);
+  }
+  return e.name === 'rumpf' ? { saum: spalten } : { bund: Math.min(...spalten.filter((v) => v !== null)), bundLinie: spalten };
+}
+
 // Schon fertige Ebenen (ohne zu warten) oder null
-export const ebenenSofort = (teil) => (!ART[teil?.kategorie] ? null : teil.ki ? ebenenFuer(teil).fertig : cache.get(schluessel(teil))?.fertig ?? null);
+export const ebenenSofort = (teil) => (!ART[teil?.kategorie] ? null : teil.ki ? ebenenFuer(teil).fertig ?? null : cache.get(schluessel(teil))?.fertig ?? null);
 
 export const alleVorbereiten = (teile) => Promise.all(teile.map((t) => ebenenFuer(t).catch(() => null)));

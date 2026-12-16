@@ -5,7 +5,7 @@ import { figurHTML, istKleid } from './figur.js';
 import { toast, blattOeffnen, blattSchliessen } from './ui.js';
 import * as speicher from './speicher.js';
 
-const auswahl = { oben: null, hose: null, schuhe: null };
+const auswahl = { oben: null, hose: null, schuhe: null, stecken: false };
 let animation = {};       // reihe → 'links' oder 'rechts'
 let gewischt = false;     // verhindert, dass nach dem Wischen auch noch „Antippen" ausgelöst wird
 let hinweisWeg = false;   // Wisch-Hinweis nur kurz am Anfang, bis zur ersten Berührung
@@ -60,6 +60,8 @@ export function zeichnen() {
     <div class="aktionen-rund">
       <button type="button" class="knopf-rund${istGespeichert() ? ' an' : ''}" data-aktion="speichern" aria-label="${TEXTE.speichern}" title="${TEXTE.speichern}">${HERZ}</button>
       <button type="button" class="knopf-rund" data-aktion="zufall" aria-label="${TEXTE.zufall}" title="${TEXTE.zufall}">${SHUFFLE}</button>
+      ${kannStecken() ? `<button type="button" class="knopf-rund stecken${auswahl.stecken ? ' an' : ''}" data-aktion="stecken" aria-pressed="${auswahl.stecken}"
+        aria-label="${auswahl.stecken ? 'Oberteil drüber tragen' : 'Oberteil in die Hose stecken'}" title="${auswahl.stecken ? 'Drüber tragen' : 'In die Hose stecken'}">${STECKEN}</button>` : ''}
     </div>`;
   animation = {};
 }
@@ -68,14 +70,20 @@ export function zeichnen() {
 const HERZ = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`;
 const SHUFFLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>`;
 
+// Oberteil in die Hose stecken: ein Shirt mit Hosenbund-Linie
+const STECKEN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 3 6l2 4 3-1.5V20h8V8.5l3 1.5 2-4-5-3c0 1.7-1.8 3-4 3S8 4.7 8 3Z"/><path d="M5 15h14"/></svg>`;
+const kannStecken = () => teilMitId(auswahl.oben)?.kategorie === 'oberteile' && !!auswahl.hose && !!teilMitId(auswahl.hose);
+
 // Ist das gerade angezeigte Outfit schon gespeichert? (dann ist das Herz gefüllt)
 function aktuellesOutfit() {
   const kleid = istKleid(teilMitId(auswahl.oben));
-  return { oben: auswahl.oben, hose: kleid ? null : auswahl.hose, schuhe: auswahl.schuhe };
+  const hose = kleid ? null : auswahl.hose;
+  return { oben: auswahl.oben, hose, schuhe: auswahl.schuhe, stecken: !!(hose && auswahl.stecken && kannStecken()) };
 }
+const gleich = (x, o) => x.oben === o.oben && x.hose === o.hose && x.schuhe === o.schuhe && !!x.stecken === o.stecken;
 function istGespeichert() {
   const o = aktuellesOutfit();
-  return zustand.outfits.some((x) => x.oben === o.oben && x.hose === o.hose && x.schuhe === o.schuhe);
+  return zustand.outfits.some((x) => gleich(x, o));
 }
 
 function blaettern(reiheId, richtung) {
@@ -100,7 +108,7 @@ function zufall() {
 async function speichern() {
   const o = aktuellesOutfit();
   if (!o.oben && !o.hose && !o.schuhe) return;
-  if (zustand.outfits.some((x) => x.oben === o.oben && x.hose === o.hose && x.schuhe === o.schuhe)) {
+  if (zustand.outfits.some((x) => gleich(x, o))) {
     toast(TEXTE.schonGespeichert);
     return;
   }
@@ -173,10 +181,12 @@ export function outfitLaden(o) {
   for (const r of REIHEN) {
     if (o[r.id]) { auswahl[r.id] = o[r.id]; animation[r.id] = 'rechts'; }
   }
+  auswahl.stecken = !!o.stecken;
 }
 
 export function zuruecksetzen() {
   auswahl.oben = auswahl.hose = auswahl.schuhe = null;
+  auswahl.stecken = false;
 }
 
 // ---------- Bedienung ----------
@@ -194,6 +204,7 @@ export function start() {
       case 'leere-zone': return app.hinzufuegen({ kategorie: reiheMitId(reihe).kategorien[0] });
       case 'leer-hinzufuegen': return app.hinzufuegen();
       case 'zufall': return zufall();
+      case 'stecken': auswahl.stecken = !auswahl.stecken; return zeichnen();
       case 'speichern': return speichern();
       case 'einstellungen': return einstellungenOeffnen();
     }
