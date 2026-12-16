@@ -1,9 +1,9 @@
 // Schneidet ein Kleidungsstück aus einem Foto aus – mit der KI-Kleidungserkennung (ki.js).
 // Klappt bei flach gelegten Teilen, Produktfotos und Fotos, auf denen jemand das Teil trägt
 // (Haut, Hände und andere Kleidung werden dann weggelassen).
-import { erkennen } from './ki.js';
+import { erkennen, freistellMaske } from './ki.js';
 import { ladeBild, zuschneiden } from './bild.js';
-import { feinschnitt, formErkennen, farbeErkennen } from './schnitt.js';
+import { feinschnitt, abstimmen, formErkennen, farbeErkennen } from './schnitt.js';
 import { protokoll } from './hinzufuegen.js';
 
 const MAX_GROESSE = 900;
@@ -50,7 +50,16 @@ export async function freistellen(quelle) {
   const daten = ctx.getImageData(0, 0, W, H);
   const haut = new Uint8Array(N);
   for (const name of MENSCH) { const mm = masken[name]; if (mm) for (let i = 0; i < N; i++) if (mm[i] > 127) haut[i] = 1; }
-  feinschnitt(daten.data, maske, haut, W, H);
+  // Genaue Kanten von der Freistell-KI; klappt das nicht (z. B. zu wenig Speicher), der bisherige Farbvergleich
+  try {
+    protokoll('Kanten genau ausschneiden');
+    const alpha = await freistellMaske(leinwand);
+    const genau = abstimmen(daten.data, alpha, maske, haut, getragen, W, H);
+    maske.set(genau);
+  } catch (e) {
+    console.warn('Freistell-KI nicht verfügbar, nehme Farbvergleich', e);
+    feinschnitt(daten.data, maske, haut, W, H);
+  }
   ctx.putImageData(daten, 0, 0);
 
   // Flach gelegt? Dann entscheidet die Umrissform, was es ist (die KI kennt nur Kleidung an Menschen)

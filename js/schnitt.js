@@ -210,6 +210,86 @@ function weich(a, W, H) {
   return aus;
 }
 
+// ---------- 1b. Abstimmung: Freistell-KI + Kleidungs-KI ----------
+// alpha: Deckkraft der Freistell-KI (genaue Kanten). seg: grobe Maske der Kleidungs-KI (weiß, was Kleidung ist).
+// Schreibt den fertigen Alphakanal und entfärbte Ränder in p und gibt die 0/1-Maske des Teils zurück.
+export function abstimmen(p, alpha, seg, haut, getragen, W, H) {
+  const N = W * H;
+  const a = Uint8Array.from(alpha);
+  if (getragen) {
+    // Jemand trägt es: nur dort, wo die Kleidungs-KI das gesuchte Teil sieht, ohne Haut
+    const bereich = kastensumme(seg, W, H, 8);
+    for (let i = 0; i < N; i++) if (!bereich[i] || haut[i]) a[i] = 0;
+  }
+  const bin = new Uint8Array(N);
+  for (let i = 0; i < N; i++) bin[i] = a[i] > 128 ? 1 : 0;
+  // Stückweise entscheiden: Stücke, die die Kleidungs-KI kaum als Kleidung sieht (Schuhkarton, Kissen), fliegen raus.
+  // Die Kanten bestimmt aber allein die Freistell-KI.
+  nurKleidungsStuecke(bin, kastensumme(seg, W, H, 6), W, H);
+  // Krümel weg, nur das Teil (oder ein Schuhpaar) behalten, kleine Löcher zu
+  groessteBehalten(bin, W, H);
+  const vorher = Uint8Array.from(bin);
+  loecherFuellen(bin, W, H);
+  const nah = kastensumme(bin, W, H, 2);
+  for (let i = 0; i < N; i++) {
+    if (!nah[i]) a[i] = 0;                       // weit weg vom Teil: sicher Hintergrund
+    else if (bin[i] && !vorher[i]) a[i] = 255;   // gefülltes Loch (Knopf, Print)
+    // Kante straffen: halbdurchsichtige Schatten-Säume verschwinden, das Teil bleibt satt
+    const v = (a[i] - 40) / 175;
+    a[i] = v <= 0 ? 0 : v >= 1 ? 255 : Math.round(v * 255);
+  }
+  randEntfaerben(p, a, W, H);
+  for (let i = 0; i < N; i++) p[i * 4 + 3] = a[i];
+  return bin;
+}
+
+function nurKleidungsStuecke(bin, bereich, W, H) {
+  const N = W * H, marke = new Int32Array(N), stapel = [];
+  const groesse = [0], drin = [0];
+  for (let i = 0; i < N; i++) {
+    if (!bin[i] || marke[i]) continue;
+    const nr = groesse.length; let n = 0, d = 0;
+    stapel.push(i); marke[i] = nr;
+    while (stapel.length) {
+      const j = stapel.pop(); n++; if (bereich[j]) d++;
+      const x = j % W;
+      for (const k of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+        if (k >= 0 && k < N && bin[k] && !marke[k]) { marke[k] = nr; stapel.push(k); }
+      }
+    }
+    groesse.push(n); drin.push(d);
+  }
+  const behalten = groesse.map((g, k) => k > 0 && drin[k] / g > 0.3);
+  if (!behalten.some(Boolean)) return; // Kleidungs-KI sieht gar nichts: lieber alles lassen
+  for (let i = 0; i < N; i++) if (bin[i] && !behalten[marke[i]]) bin[i] = 0;
+}
+
+// Randpixel tragen oft noch Farbe vom Untergrund (dunkler Saum). Sie bekommen die Farbe
+// des nächsten vollen Stoffpixels; die Deckkraft bleibt, so bleibt die Kante weich.
+function randEntfaerben(p, a, W, H) {
+  const N = W * H;
+  const fertig = new Uint8Array(N);
+  for (let i = 0; i < N; i++) fertig[i] = a[i] > 235 ? 1 : 0;
+  for (let runde = 0; runde < 6; runde++) {
+    const neu = [];
+    for (let i = 0; i < N; i++) {
+      if (fertig[i] || !a[i]) continue;
+      const x = i % W;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (const k of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) {
+        if (k >= 0 && k < N && fertig[k]) { r += p[k * 4]; g += p[k * 4 + 1]; b += p[k * 4 + 2]; n++; }
+      }
+      if (n) neu.push(i, r / n, g / n, b / n);
+    }
+    if (!neu.length) break;
+    for (let j = 0; j < neu.length; j += 4) {
+      const i = neu[j];
+      p[i * 4] = neu[j + 1]; p[i * 4 + 1] = neu[j + 2]; p[i * 4 + 2] = neu[j + 3];
+      fertig[i] = 1;
+    }
+  }
+}
+
 // ---------- 2. Form ----------
 // m: 0/1-Maske des Teils. Liefert { art: 'rock'|'hose'|'oberteil'|'kleid'|null, werte } (null = unsicher)
 export function formErkennen(m, W, H) {
