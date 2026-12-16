@@ -134,9 +134,20 @@ const fertigHTML = () => `
     </div>
   </div>`;
 
+// Merkt sich, bei welchem Schritt die Foto-Verarbeitung gerade ist. Stürzt Safari ab (z. B. zu wenig
+// Arbeitsspeicher auf dem iPhone), steht der Schritt beim nächsten Öffnen noch da und wird angezeigt.
+const PROTOKOLL = 'closet-foto-protokoll';
+export function protokoll(schritt) {
+  try { schritt ? localStorage.setItem(PROTOKOLL, JSON.stringify({ schritt, zeit: Date.now() })) : localStorage.removeItem(PROTOKOLL); } catch {}
+}
+export function letzterAbsturz() {
+  try { const p = JSON.parse(localStorage.getItem(PROTOKOLL)); protokoll(null); return p; } catch { return null; }
+}
+
 async function fotoVerarbeiten(datei) {
   s.schritt = 'laden';
   zeichnen();
+  protokoll(`Foto erhalten (${Math.round(datei.size / 1024)} KB, ${datei.type || 'unbekannt'})`);
   const adresse = URL.createObjectURL(datei);
   try {
     // Beim ersten Mal muss die KI (ca. 30 MB) geladen werden, danach geht es schnell
@@ -150,11 +161,14 @@ async function fotoVerarbeiten(datei) {
     s.getragen = ergebnis.getragen;
     s.anpassung = { ...STANDARD_ANPASSUNG };
     s.kategorie = s.vorKategorie || ergebnis.kategorie;
+    protokoll('an die Puppe anziehen');
     if (kannAnziehen(s.kategorie)) await ebenenFuer({ id: 'neu', bild: s.bild, kategorie: s.kategorie, getragen: s.getragen, anpassung: s.anpassung });
     s.schritt = 'einordnen';
+    protokoll(null);
   } catch (fehler) {
     console.error(fehler);
-    toast(TEXTE.fotoFehler);
+    protokoll(null);
+    toast(`${TEXTE.fotoFehler} (${String(fehler?.message || fehler).slice(0, 80)})`);
     s.schritt = 'start';
   } finally {
     URL.revokeObjectURL(adresse);

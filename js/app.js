@@ -3,7 +3,7 @@ import { zustand, app } from './zustand.js';
 import { TEXTE } from './einstellungen.js';
 import { BEISPIEL_TEILE, BEISPIEL_OUTFITS, BEISPIEL_VERSION } from './beispiel.js';
 import { alleVorbereiten } from './anziehen.js';
-import { uiStart } from './ui.js';
+import { uiStart, toast } from './ui.js';
 import * as speicher from './speicher.js';
 import * as outfit from './outfit.js';
 import * as schrank from './schrank.js';
@@ -84,6 +84,9 @@ async function start() {
   outfit.start();
   schrank.start();
   hinzufuegen.start();
+  // Ist beim letzten Foto die App abgestürzt? Dann sagen, bei welchem Schritt (hilft bei der Fehlersuche)
+  const absturz = hinzufuegen.letzterAbsturz();
+  if (absturz) setTimeout(() => toast(`Beim letzten Foto ist die App abgebrochen, Schritt: ${absturz.schritt}`), 800);
 
   document.querySelector('.tabs').addEventListener('click', (e) => {
     const knopf = e.target.closest('button');

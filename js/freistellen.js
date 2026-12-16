@@ -3,6 +3,7 @@
 // (Haut, Hände und andere Kleidung werden dann weggelassen).
 import { erkennen } from './ki.js';
 import { ladeBild, zuschneiden, farbeErkennen } from './bild.js';
+import { protokoll } from './hinzufuegen.js';
 
 const MAX_GROESSE = 900;
 const OBEN = ['Upper-clothes', 'Scarf'];
@@ -20,7 +21,9 @@ export async function freistellen(quelle) {
   const ctx = leinwand.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(bild, 0, 0, W, H);
 
+  bild.src = ''; // großes Originalfoto freigeben, ab hier reicht die verkleinerte Leinwand
   const { masken } = await erkennen(leinwand.toDataURL('image/jpeg', 0.92));
+  protokoll('Teil ausschneiden');
   const N = W * H;
   const anteil = (namen) => {
     let n = 0;
