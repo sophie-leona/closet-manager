@@ -391,7 +391,10 @@ h1.klein { font-size: 20px; }
   background: var(--flaeche) repeating-conic-gradient(var(--flaeche-2) 0 25%, transparent 0 50%) 0 0 / 18px 18px;
   border: 1.5px solid var(--linie);
 }
-.vorschau img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* Bild fest in den Kasten legen (Safari ließ hohe Bilder sonst unten herausragen) */
+.vorschau { position: relative; }
+.vorschau > img { position: absolute; inset: 14px; width: calc(100% - 28px); height: calc(100% - 28px); object-fit: contain; }
+.erkannt { margin: 4px 0 0; color: var(--schrift-2, #555); font-size: 15px; }
 .vorschau.klein { height: 160px; width: 160px; }
 .vorschau.anprobe { height: 46vh; max-height: 420px; padding: 8px; background: var(--flaeche); }
 .vorschau.anprobe .figur { height: 100%; }

@@ -395,80 +395,198 @@ export function oberteilAnalysieren(q) {
   return { mitte, saum, saumB, achselL, achselR, kante, obenBei, schulterL, schulterR, brustB: saumB };
 }
 
-function oberteilAnziehen(q, { getragen, kleid }, anp) {
+// Ankerpunkte am flach liegenden Oberteil: Saum, Seitenkanten, Achseln, Schultern, Träger/Ärmel.
+export function oberteilPunkte(q) {
   const t = oberteilAnalysieren(q);
-  const flach = getragen ? 1 : 0.84;
-  const brustZiel = 66 * 1.13 * anp.breite;                 // Brustbreite der Puppe + etwas Luft
-  const sx = brustZiel / t.brustB;
-  const s = (sx / flach) * anp.laenge;
-  const nachX = (x) => RIG.mitteX + (x - t.mitte) * sx;
-  const schulterQ = (t.schulterL.y + t.schulterR.y) / 2;
-  const kantenZielL = nachX(t.kante(schulterQ + 2, -1));
-  const Y0 = (schulterOben(kantenZielL) || RIG.schulterY) + 0.5 + anp.hoehe;
-  const nachY = (y) => Y0 + (y - schulterQ) * s;
-  const vonY = (yt) => schulterQ + (yt - Y0) / s;
-  const achselZiel = nachY(Math.max(t.achselL, t.achselR));
+  const cx = Math.round(t.mitte);
+  // Rumpfbreite je Zeile: das Stück, das die Mitte enthält (bzw. am Ausschnitt die äußersten Stücke)
+  const rumpfZeile = (y) => {
+    const l = q.laeufe(y);
+    if (!l.length) return null;
+    const mit = l.find(([a, b]) => a <= cx && b >= cx);
+    return mit || [l[0][0], l[l.length - 1][1]];
+  };
+  const rumpfH = t.saum - q.oben;
+  // Grundbreite unten am Rumpf
+  const breiten = [];
+  for (let y = t.saum - rumpfH * 0.35; y < t.saum - rumpfH * 0.08; y++) { const z = rumpfZeile(y); if (z) breiten.push(z[1] - z[0]); }
+  const grund = median(breiten) || t.saumB;
+  // Achsel: von unten nach oben, bis die Breite deutlich abweicht (Ärmel kommt dazu oder Armloch beginnt)
+  let achsel = q.oben + rumpfH * 0.35;
+  for (let y = Math.round(t.saum - rumpfH * 0.3); y > q.oben + rumpfH * 0.12; y--) {
+    const z = rumpfZeile(y);
+    if (!z) continue;
+    const w = z[1] - z[0];
+    if (w > grund * 1.08 || w < grund * 0.86) { achsel = y; break; }
+  }
+  // Liegt der Treffer tief, berühren nur lange Ärmel den Rumpf: Achsel in typischer Höhe
+  if (achsel > q.oben + rumpfH * 0.45) achsel = q.oben + rumpfH * 0.3;
+  achsel = klemme(achsel, q.oben + rumpfH * 0.15, q.oben + rumpfH * 0.55);
+  // Seitenkanten von unten nach oben verfolgen (geglättet); springt die Breite (Ärmel liegt an), Kante halten
+  const kanten = new Map();
+  // Start am Saum: die Saumecken (t.saumB) sind sicher Rumpf, auch wenn unten Bündchen danebenliegen
+  let letzte = [t.mitte - t.saumB / 2, t.mitte + t.saumB / 2];
+  for (let y = t.saum; y >= Math.round(achsel); y--) {
+    const z = rumpfZeile(y);
+    // jede Kante einzeln: langsames Ausstellen mitgehen, plötzliche Sprünge (Ärmel liegt an) ignorieren
+    if (z) letzte = [Math.abs(z[0] - letzte[0]) < grund * 0.03 ? (letzte[0] + z[0]) / 2 : letzte[0],
+      Math.abs(z[1] - letzte[1]) < grund * 0.03 ? (letzte[1] + z[1]) / 2 : letzte[1]];
+    kanten.set(y, letzte.slice());
+  }
+  // an der Achsel selbst setzt der Ärmel schon an: Kante von knapp darunter nehmen
+  const unterAchsel = Math.round(achsel + rumpfH * 0.05);
+  let kA = kanten.get(unterAchsel) || kanten.get(Math.round(achsel));
+  for (let y = Math.round(achsel); y < unterAchsel; y++) kanten.set(y, kA.slice());
+  // Ärmel? = Stoff außerhalb der Achsel-Seitenkanten oberhalb der Achsel
+  let aussen = 0, alle = 0;
+  for (let y = q.oben; y < achsel; y += 2) for (const [a, b] of q.laeufe(y)) for (let x = a; x < b; x += 2) { alle++; if (x < kA[0] - 3 || x > kA[1] + 3) aussen++; }
+  let mitAermeln = aussen > alle * 0.08;
+  // Lange Ärmel liegen flach direkt am Rumpf an: dann ist die Zeile viel breiter als der Saum.
+  // Rumpf = Saumbreite (Saumecken), Achsel in typischer Höhe, Rest sind Ärmel.
+  if (grund > t.saumB * 1.15) {
+    const halb = t.saumB / 2;
+    kA = [t.mitte - halb, t.mitte + halb];
+    achsel = klemme((t.achselL + t.achselR) / 2, q.oben + rumpfH * 0.2, q.oben + rumpfH * 0.42);
+    kanten.clear();
+    for (let y = Math.round(achsel); y <= t.saum; y++) kanten.set(y, kA.slice());
+    mitAermeln = true;
+  }
+  // Schulterpunkte: mit Ärmeln über der Seitenkante, ohne Ärmel = Außenkante der Träger oben
+  const obenStreifen = [];
+  for (let y = q.oben; y < q.oben + rumpfH * 0.08; y++) obenStreifen.push(...q.laeufe(y));
+  const schulterX = mitAermeln
+    ? [kA[0] + grund * 0.03, kA[1] - grund * 0.03]
+    : [Math.min(...obenStreifen.map(([a]) => a)), Math.max(...obenStreifen.map(([, b]) => b))];
+  const randBei = (y) => {
+    if (y >= achsel) return kanten.get(Math.round(klemme(y, achsel, t.saum))) || kA;
+    const f = (y - q.oben) / Math.max(1, achsel - q.oben);
+    return [schulterX[0] + (kA[0] - schulterX[0]) * f, schulterX[1] + (kA[1] - schulterX[1]) * f];
+  };
+  return { ...t, cx, achsel, kanten, kA, mitAermeln, schulterX, grund, randBei,
+    kante: (y, seite) => (seite < 0 ? kA[0] : kA[1]),
+    schulterL: { x: kA[0], y: t.obenBei(kA[0] + 2) ?? q.oben }, schulterR: { x: kA[1], y: t.obenBei(kA[1] - 2) ?? q.oben },
+    achselL: achsel, achselR: achsel, brustB: kA[1] - kA[0] };
+}
 
-  // ---- Rumpf ----
+// Puppe: Achselhöhe und Rumpfbreite
+const PUPPE_ACHSEL = (() => { for (let y = 104; y < 200; y += 2) if (rigZeile(y).a.length >= 2) return y; return 128; })();
+const halsOben = (x) => (Math.abs(x - RIG.mitteX) < 15 ? RIG.halsY + 4 : (schulterOben(x) || RIG.schulterY) - 0.5);
+
+function oberteilAnziehen(q, { getragen, kleid }, anp) {
+  const t = oberteilPunkte(q);
+  const flach = getragen ? 1 : 0.9;
+  const kbA = koerper(PUPPE_ACHSEL + 4) || [68, 132];
+  // Breite an der Achsel: Körper der Puppe plus etwas Luft. Dehnbare Tops, die flach schmaler liegen,
+  // werden so auf Körperbreite gebracht; weite Teile dürfen breiter bleiben.
+  const luft = 3.5 * anp.breite;
+  const zielA = (kbA[1] - kbA[0]) + luft;
+  const sx = zielA / (t.kA[1] - t.kA[0]);
+  const sv = (sx / flach) * anp.laenge;                          // Längenmaßstab
+  const yA = PUPPE_ACHSEL + 2 + anp.hoehe;
+  const saumZiel = Math.min(yA + (t.saum - t.achsel) * sv, kleid ? RIG.bodenY - 6 : 330);
+
+  // Quellrand je Zeile: oben von Schulterpunkt zu Achsel, darunter die Seitenkanten
+  const quelleRand = (ys) => {
+    if (ys >= t.achsel) return t.kanten.get(Math.round(klemme(ys, t.achsel, t.saum))) || t.kA;
+    const f = (ys - q.oben) / Math.max(1, t.achsel - q.oben);
+    return [t.schulterX[0] + (t.kA[0] - t.schulterX[0]) * f, t.schulterX[1] + (t.kA[1] - t.schulterX[1]) * f];
+  };
+  // Zielrand je Zielzeile
+  const zielSchulter = t.mitAermeln
+    ? [RIG.arm.schulter[0] + 2, 200 - RIG.arm.schulter[0] - 2]
+    : [RIG.mitteX - (t.cx - t.schulterX[0]) * sx, RIG.mitteX + (t.schulterX[1] - t.cx) * sx];
+  const zielRand = (ys, yt) => {
+    if (ys < t.achsel) {
+      const f = (ys - q.oben) / Math.max(1, t.achsel - q.oben);
+      return [zielSchulter[0] + (kbA[0] - luft / 2 - zielSchulter[0]) * f, zielSchulter[1] + (kbA[1] + luft / 2 - zielSchulter[1]) * f];
+    }
+    const [l, r] = quelleRand(ys);
+    const wQ = (r - l) / (t.kA[1] - t.kA[0]);                      // Form des Teils (z. B. ausgestellt) bleibt
+    const kb = koerper(yt) || kbA;
+    const breit = Math.max((kb[1] - kb[0]) + luft, wQ * zielA);
+    const m = (kb[0] + kb[1]) / 2;
+    return [m - breit / 2, m + breit / 2];
+  };
+  // Zielhöhe: oben auf der Schulterlinie der Puppe, Achsel auf Achsel, darunter im Längenmaßstab
+  // Oberkante je Spalte in der Quelle: dort liegt der Stoff auf der Schulter auf. Am Ausschnitt gilt die
+  // Linie zwischen den beiden Schulterpunkten (sonst würde ein tiefer Ausschnitt zum Hals hochgezogen).
+  const sTopL = t.obenBei(t.schulterX[0] + 3) ?? q.oben, sTopR = t.obenBei(t.schulterX[1] - 3) ?? q.oben;
+  const linie = (xs) => sTopL + (sTopR - sTopL) * klemme((xs - t.schulterX[0]) / Math.max(1, t.schulterX[1] - t.schulterX[0]), 0, 1);
+  const topS = (xs) => Math.min(t.obenBei(xs) ?? linie(xs), linie(xs));
+  const zielY = (ys, xt, xs) => {
+    if (ys < t.achsel) {
+      const top = xs === undefined ? q.oben : topS(xs);
+      const f = (ys - top) / Math.max(1, t.achsel - top);
+      return halsOben(xt) + (yA - halsOben(xt)) * f;
+    }
+    return yA + ((ys - t.achsel) / (t.saum - t.achsel)) * (saumZiel - yA);
+  };
+
+  // Gitter über das Teil legen und Dreieck für Dreieck verformen (Gummituch)
+  const NI = 30, NJ = 12;
+  const zeilenQ = [];
+  for (let i = 0; i <= NI; i++) {
+    // oben dichter (Schultern), unten gleichmäßig
+    const f = i / NI;
+    zeilenQ.push(q.oben + (t.saum + 2 - q.oben) * f);
+  }
+  const gitterQ = [], gitterZ = [];
+  for (const ys of zeilenQ) {
+    const [l, r] = quelleRand(ys);
+    const qZeile = [], zZeile = [];
+    // grobe Zielzeile für die Körperbreite
+    const ytGrob = zielY(ys, RIG.mitteX);
+    const [zl, zr] = zielRand(ys, ytGrob);
+    const unten = ys > t.achsel ? glatt(klemme((ys - (t.achsel + (t.saum - t.achsel) * 0.6)) / ((t.saum - t.achsel) * 0.4), 0, 1)) : 0;
+    for (let j = 0; j <= NJ; j++) {
+      const v = j / NJ, u = 2 * v - 1;
+      const xs = l + (r - l) * v;
+      const xt = (zl + zr) / 2 + ((zr - zl) / 2) * rund(u);           // Rundung wie Stoff um den Körper
+      const yt = zielY(ys, xt, xs) + (zr - zl) * 0.035 * unten * (1 - u * u); // Saum leicht gebogen
+      qZeile.push({ x: xs, y: ys });
+      zZeile.push({ x: xt * A, y: yt * A });
+    }
+    gitterQ.push(qZeile); gitterZ.push(zZeile);
+  }
   const rumpf = leinwand();
   const ctx = rumpf.getContext('2d');
   const sp = spannenSpeicher();
-  const saumZiel = nachY(t.saum);
-  for (let py = Math.floor((Y0 - 30) * A); py < Math.min(BH, (saumZiel + 2) * A); py++) {
-    const yt = py / A, ys = vonY(yt);
-    if (ys < q.oben || ys > t.saum) continue;
-    const kl = t.kante(ys, -1), kr = t.kante(ys, 1);
-    const laeufe = q.laeufe(ys).map(([l, r]) => [Math.max(l, kl - 1), Math.min(r, kr + 1)]).filter(([l, r]) => r - l > 1);
-    if (!laeufe.length) continue;
-    let zl = nachX(kl), zr = nachX(kr);
-    const kb = koerper(yt);
-    if (kb && yt > 150) { zl = Math.min(zl, kb[0] - 1.5); zr = Math.max(zr, kb[1] + 1.5); }
-    else if (kb && yt < achselZiel) {
-      // über der Achsel: Stoff liegt über der Schulterrundung (bis knapp an den Rand der Puppe)
-      // nur oben an der Schulter, höchstens bis zum Schultergelenk (den Rest deckt der Ärmel)
-      const wS = glatt(klemme(1 - (yt - Y0) / 18, 0, 1));
-      const grenzeL = kb[0] + 1, grenzeR = kb[1] - 1;
-      zl = Math.min(zl, zl + (grenzeL - zl) * wS); zr = Math.max(zr, zr + (grenzeR - zr) * wS);
+  for (let i = 0; i < NI; i++) {
+    for (let j = 0; j < NJ; j++) {
+      const s00 = gitterQ[i][j], s10 = gitterQ[i][j + 1], s11 = gitterQ[i + 1][j + 1], s01 = gitterQ[i + 1][j];
+      const d00 = gitterZ[i][j], d10 = gitterZ[i][j + 1], d11 = gitterZ[i + 1][j + 1], d01 = gitterZ[i + 1][j];
+      dreieck(ctx, q.c, s00, s10, s11, d00, d10, d11);
+      dreieck(ctx, q.c, s00, s11, s01, d00, d11, d01);
     }
-    const wSaum = glatt(klemme((yt - (Y0 + (saumZiel - Y0) * 0.6)) / ((saumZiel - Y0) * 0.4), 0, 1));
-    const bogen = (zr - zl) * 0.035 * A * wSaum;
-    for (const [l, r] of laeufe) {
-      const schritte = Math.max(2, Math.min(14, Math.ceil((r - l) / 6)));
-      for (let k = 0; k < schritte; k++) {
-        const x0 = l + ((r - l) * k) / schritte, x1 = l + ((r - l) * (k + 1)) / schritte;
-        const zeit = (x) => { const u = klemme((x - (kl + kr) / 2) / ((kr - kl) / 2), -1, 1); return { x: ((zl + zr) / 2 + ((zr - zl) / 2) * rund(u)) * A, u }; };
-        const a = zeit(x0), b = zeit(x1);
-        const dy = bogen * (1 - ((a.u + b.u) / 2) ** 2);
-        ctx.drawImage(q.c, x0, ys, x1 - x0, 1, a.x, py + dy, b.x - a.x + 0.6, 1.8);
-      }
-    }
-    sp.merke(py, zl * A, zr * A);
+    const y0 = Math.round(gitterZ[i][Math.floor(NJ / 2)].y), y1 = Math.round(gitterZ[i + 1][Math.floor(NJ / 2)].y);
+    for (let py = Math.min(y0, y1) - 2; py <= Math.max(y0, y1) + 2; py++) sp.merke(py, gitterZ[i][0].x, gitterZ[i][NJ].x);
   }
-  schulterAnheben(rumpf);
   schattieren(rumpf, sp.u);
   const ebenen = [{ name: 'rumpf', c: rumpf, z: EBENE.rumpf }];
 
   // ---- Ärmel ----
-  const aermel = leinwand();
-  const actx = aermel.getContext('2d');
-  const achsen = [];
-  for (const seite of [-1, 1]) {
-    const a = aermelAnziehen(q, t, seite, { s, hoehe: anp.hoehe, rumpfLaenge: (t.saum - schulterQ) * s }, actx);
-    if (a) achsen.push(a);
-  }
-  if (achsen.length) {
-    schattieren(aermel, (x, y) => {
-      for (const r of achsen) {
-        const dx = x / A - r.S.x, dy = y / A - r.S.y;
-        const t_ = dx * r.ad.x + dy * r.ad.y;
-        if (t_ < -10 || t_ > r.Ls + 4) continue;
-        const halb = (r.wOben + (r.wEnde - r.wOben) * klemme(t_ / r.Ls, 0, 1)) / 2;
-        const quer = dx * r.nAus.x + dy * r.nAus.y;
-        if (Math.abs(quer) < halb * 1.3) return quer / halb;
-      }
-      return null;
-    });
-    ebenen.push({ name: 'aermel', c: aermel, z: EBENE.aermel });
+  if (t.mitAermeln) {
+    const aermel = leinwand();
+    const actx = aermel.getContext('2d');
+    const achsen = [];
+    for (const seite of [-1, 1]) {
+      const a = aermelAnziehen(q, t, seite, { s: sv, hoehe: anp.hoehe, rumpfLaenge: (t.saum - q.oben) * sv }, actx);
+      if (a) achsen.push(a);
+    }
+    if (achsen.length) {
+      schattieren(aermel, (x, y) => {
+        for (const r of achsen) {
+          const dx = x / A - r.S.x, dy = y / A - r.S.y;
+          const t_ = dx * r.ad.x + dy * r.ad.y;
+          if (t_ < -10 || t_ > r.Ls + 4) continue;
+          const halb = (r.wOben + (r.wEnde - r.wOben) * klemme(t_ / r.Ls, 0, 1)) / 2;
+          const quer = dx * r.nAus.x + dy * r.nAus.y;
+          if (Math.abs(quer) < halb * 1.3) return quer / halb;
+        }
+        return null;
+      });
+      ebenen.push({ name: 'aermel', c: aermel, z: EBENE.aermel });
+    }
   }
   return ebenen;
 }
@@ -478,7 +596,9 @@ function oberteilAnziehen(q, { getragen, kleid }, anp) {
 function aermelAnziehen(q, t, seite, m, ctx) {
   const links = seite < 0;
   const kx = links ? t.kante(0, -1) : t.kante(0, 1);
-  const ist = (x, y) => q.a[y * q.W + x] > 110 && (links ? x < kx : x > kx);
+  // Ärmel = Stoff außerhalb des Rumpfs: oben außerhalb der Linie Schulter–Achsel, unten außerhalb der Seitenkante
+  const randX = t.randBei ? (y) => t.randBei(y)[links ? 0 : 1] + (links ? -4 : 4) : () => kx;
+  const ist = (x, y) => q.a[y * q.W + x] > 110 && (links ? x < randX(y) : x > randX(y));
   const punkte = [];
   for (let y = q.oben; y <= q.unten; y += 2) for (let x = 0; x < q.W; x += 2) if (ist(x, y)) punkte.push([x, y]);
   if (punkte.length * 4 < t.brustB * (t.saum - q.oben) * 0.012) return null;     // ärmellos
@@ -529,7 +649,9 @@ function aermelAnziehen(q, t, seite, m, ctx) {
   const nctx = nur.getContext('2d');
   nctx.drawImage(q.c, 0, 0);
   nctx.globalCompositeOperation = 'destination-in';
-  if (links) nctx.fillRect(0, 0, kx, q.H); else nctx.fillRect(kx, 0, q.W - kx, q.H);
+  nctx.beginPath();
+  for (let y = 0; y <= q.H; y += 4) { const x = randX(y); if (y === 0) nctx.moveTo(x, y); else nctx.lineTo(x, y); }
+  nctx.lineTo(links ? 0 : q.W, q.H); nctx.lineTo(links ? 0 : q.W, 0); nctx.closePath(); nctx.fill();
 
   const bl = (P, u, v) => ({
     x: (1 - u) * (1 - v) * P[0].x + u * (1 - v) * P[1].x + u * v * P[2].x + (1 - u) * v * P[3].x,

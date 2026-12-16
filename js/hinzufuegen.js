@@ -1,6 +1,6 @@
-// „+ Hinzufügen": Foto → Ausschneiden → Einordnen → Fertig. Wird auch zum Bearbeiten benutzt.
+// „+ Hinzufügen": Foto → Ausschneiden und Erkennen → direkt gespeichert (Ändern danach möglich). Wird auch zum Bearbeiten benutzt.
 import { zustand, app, teilMitId, neueId, farbeMitId } from './zustand.js';
-import { KATEGORIEN, FARBEN, TEXTE, PUPPE } from './einstellungen.js';
+import { KATEGORIEN, FARBEN, TEXTE } from './einstellungen.js';
 import { freistellen } from './freistellen.js';
 import { kannAnziehen, ebenenFuer, STANDARD_ANPASSUNG } from './anziehen.js';
 import { toast } from './ui.js';
@@ -18,7 +18,7 @@ export function oeffnen({ kategorie = null } = {}) {
 
 export function bearbeiten(teil) {
   s = { schritt: 'einordnen', bearbeitenId: teil.id, bild: teil.bild, kategorie: teil.kategorie, farbe: teil.farbe,
-    getragen: !!teil.getragen, anpassung: { ...STANDARD_ANPASSUNG, ...(teil.anpassung || {}) } };
+    getragen: !!teil.getragen, form: teil.form || null, anpassung: { ...STANDARD_ANPASSUNG, ...(teil.anpassung || {}) } };
   zeichnen();
   fenster().classList.add('offen');
 }
@@ -36,23 +36,6 @@ function zeichnen() {
       <span class="platzhalter"></span>
     </header>
     ${({ start: startHTML, laden: ladenHTML, einordnen: einordnenHTML, fertig: fertigHTML })[s.schritt]()}`;
-  if (s.schritt === 'einordnen') anprobeZeichnen();
-}
-
-// ---- Anprobe: das Teil an der Puppe, mit Reglern zum Anpassen ----
-let anprobeNr = 0;
-async function anprobeZeichnen() {
-  const ort = fenster().querySelector('[data-anprobe]');
-  if (!ort) return;
-  const nr = ++anprobeNr;
-  const teil = { id: 'neu', bild: s.bild, kategorie: s.kategorie, getragen: s.getragen, anpassung: s.anpassung };
-  const ebenen = await ebenenFuer(teil);
-  if (nr !== anprobeNr || !ebenen) return;
-  ort.innerHTML = `
-    <img class="puppe" src="${PUPPE.bild}" alt="" draggable="false">
-    <img class="puppe" src="${PUPPE.kopf}" alt="" draggable="false" style="z-index:4">
-    <img class="puppe" src="${PUPPE.arme}" alt="" draggable="false" style="z-index:5">
-    ${ebenen.map((e) => `<img class="ebene" src="${e.url}" alt="" draggable="false" style="z-index:${e.z}">`).join('')}`;
 }
 
 const startHTML = () => `
@@ -83,9 +66,7 @@ function einordnenHTML() {
   return `
   <div class="schritt">
     <div class="scroll schritt-oben">
-      ${kannAnziehen(s.kategorie) ? `
-      <div class="vorschau anprobe"><div class="figur" data-anprobe style="aspect-ratio:${PUPPE.seitenverhaeltnis}"></div></div>
-` : `<div class="vorschau"><img src="${s.bild}" alt=""></div>`}
+      <div class="vorschau"><img src="${s.bild}" alt=""></div>
       ${s.bearbeitenId ? '' : `<button type="button" class="link" data-aktion="nochmal">↺ ${TEXTE.nochmal}</button>`}
       <h2>${TEXTE.wasIstDas}</h2>
       <div class="kacheln">
@@ -110,6 +91,12 @@ function einordnenHTML() {
   </div>`;
 }
 
+const erkanntText = () => {
+  const k = KATEGORIEN.find((x) => x.id === s.kategorie);
+  const art = s.form === 'rock' ? 'Rock' : s.form === 'hose' ? 'Hose' : k?.einzahl || '';
+  return `Erkannt: ${art} · ${farbeMitId(s.farbe)?.name || ''}`;
+};
+
 const fertigHTML = () => `
   <div class="schritt">
     <div class="schritt-oben mitte">
@@ -117,6 +104,8 @@ const fertigHTML = () => `
       <h2>${TEXTE.teilGespeichert}</h2>
       <p>${TEXTE.teilGespeichertText}</p>
       <div class="vorschau klein"><img src="${s.bild}" alt=""></div>
+      <p class="erkannt">${erkanntText()}</p>
+      <button type="button" class="link" data-aktion="aendern">${TEXTE.aendern || 'Ändern'}</button>
     </div>
     <div class="schritt-unten">
       <button type="button" class="knopf haupt breit" data-aktion="noch-eins">+ ${TEXTE.nochEinTeil}</button>
@@ -152,10 +141,10 @@ async function fotoVerarbeiten(datei) {
     s.form = ergebnis.form;
     s.anpassung = { ...STANDARD_ANPASSUNG };
     s.kategorie = s.vorKategorie || ergebnis.kategorie;
-    protokoll('an die Puppe anziehen');
-    if (kannAnziehen(s.kategorie)) await ebenenFuer({ id: 'neu', bild: s.bild, kategorie: s.kategorie, getragen: s.getragen, anpassung: s.anpassung });
-    s.schritt = 'einordnen';
     protokoll(null);
+    // Alles wurde automatisch erkannt: direkt speichern (Ändern geht danach über „Ändern“)
+    await speichern();
+    return;
   } catch (fehler) {
     console.error(fehler);
     protokoll(null);
@@ -173,6 +162,7 @@ async function speichern() {
     const teil = teilMitId(s.bearbeitenId);
     if (teil) {
       teil.kategorie = s.kategorie;
+      teil.form = s.form || null;
       teil.farbe = s.farbe;
       teil.anpassung = s.anpassung;
       await speicher.speichere('teile', teil);
@@ -189,6 +179,7 @@ async function speichern() {
   zeichnen();
   app.neuZeichnen();
   await speicher.speichere('teile', teil);
+  if (kannAnziehen(teil.kategorie)) ebenenFuer(teil).catch(() => {});
 }
 
 export function start() {
@@ -212,8 +203,8 @@ export function start() {
         x.classList.toggle('gewaehlt', an);
         x.setAttribute('aria-pressed', an);
       });
-      // Vorschau an der Puppe neu (Oberteil ↔ Hose sitzen anders)
-      return zeichnen();
+      if (s.kategorie !== 'hosen') s.form = null;
+      return;
     }
     if (k.dataset.farbe) {
       s.farbe = k.dataset.farbe;
@@ -229,6 +220,11 @@ export function start() {
     switch (k.dataset.aktion) {
       case 'schliessen': return schliessen();
       case 'nochmal': s.schritt = 'start'; return zeichnen();
+      case 'aendern': {
+        const teil = teilMitId(s.letzteId);
+        if (teil) bearbeiten(teil);
+        return;
+      }
       case 'speichern': return speichern();
       case 'noch-eins': s = { schritt: 'start', vorKategorie: s.vorKategorie }; return zeichnen();
       case 'fertig':
