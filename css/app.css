@@ -520,3 +520,10 @@ h1.klein { font-size: 20px; }
 
 /* Symbole (Emoji) vorerst grau, damit nichts vom Aufbau ablenkt */
 .kachel .symbol, .foto-rahmen span { filter: grayscale(1); }
+
+/* Foto-Look (KI) */
+.fotolook { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 10px 0 4px; }
+.fotolook-hinweis { margin: 0; max-width: 320px; text-align: center; font-size: 12.5px; line-height: 1.4; color: var(--schrift-2, #666); }
+.fotolook-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 0; font-size: 14px; }
+.fotolook-status .dreh { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: fotolook-dreh 0.9s linear infinite; }
+@keyframes fotolook-dreh { to { transform: rotate(360deg); } }

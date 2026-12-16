@@ -211,7 +211,7 @@ function leuchten(p, m, N, farbig) {
 }
 
 // ---- Hilfen ----
-const glatt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const glatt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function median(werte, m) {
   const a = [];
@@ -226,7 +226,7 @@ function mittelWert(werte, m) {
 }
 
 // Weichzeichnen nur innerhalb des Teils (gewichtet): Hintergrund färbt nicht ab.
-function weichzeichnen(v, w, W, H, r) {
+export function weichzeichnen(v, w, W, H, r) {
   const N = W * H;
   if (!w) return kasten3(Float32Array.from(v), W, H, r);
   const vw = new Float32Array(N);

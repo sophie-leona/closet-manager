@@ -5,6 +5,7 @@ import { freistellen } from './freistellen.js';
 import { kannAnziehen, ebenenFuer, STANDARD_ANPASSUNG } from './anziehen.js';
 import { toast } from './ui.js';
 import * as speicher from './speicher.js';
+import { fotoLook } from './fotolook.js';
 
 let s = {}; // aktueller Zustand: schritt, bild, kategorie, farbe, bearbeitenId, vorKategorie, letzteId
 
@@ -67,7 +68,7 @@ function einordnenHTML() {
   <div class="schritt">
     <div class="scroll schritt-oben">
       <div class="vorschau"><img src="${s.bild}" alt=""></div>
-      ${s.bearbeitenId ? '' : `<button type="button" class="link" data-aktion="nochmal">↺ ${TEXTE.nochmal}</button>`}
+      ${s.bearbeitenId ? fotoLookHTML(s.bearbeitenId) : `<button type="button" class="link" data-aktion="nochmal">↺ ${TEXTE.nochmal}</button>`}
       <h2>${TEXTE.wasIstDas}</h2>
       <div class="kacheln">
         ${KATEGORIEN.map((k) => `
@@ -97,6 +98,59 @@ const erkanntText = () => {
   return `Erkannt: ${art} · ${farbeMitId(s.farbe)?.name || ''}`;
 };
 
+// „Foto-Look": KI bügelt das Teil zu einem Produktfoto, der echte Print wird danach wieder eingesetzt
+const kannFotoLook = (teil) => teil && !teil.ki && !String(teil.id).startsWith('b-') && teil.kategorie !== 'schuhe' && teil.kategorie !== 'accessoires';
+function fotoLookHTML(id) {
+  const teil = teilMitId(id);
+  if (!kannFotoLook(teil)) return '';
+  if (s.fotoLookLaeuft) return `<p class="fotolook-status" role="status"><span class="dreh" aria-hidden="true"></span> ${s.fotoLookText || 'Bild-KI arbeitet …'}</p>`;
+  return `
+    <div class="fotolook">
+      <button type="button" class="knopf zweit" data-aktion="fotolook">✨ Foto-Look (KI)</button>
+      ${teil.bildOriginal ? '<button type="button" class="link" data-aktion="original">↺ Original-Foto zurück</button>' : ''}
+      <p class="fotolook-hinweis">Bügelt das Teil glatt wie im Online-Shop. Prints bleiben echt. Das Foto wird dafür an Hugging Face geschickt, gratis mit Tageslimit, dauert etwa eine Minute.</p>
+    </div>`;
+}
+
+async function fotoLookStarten(id) {
+  const teil = teilMitId(id);
+  if (!teil || s.fotoLookLaeuft) return;
+  s.fotoLookLaeuft = true;
+  s.fotoLookText = 'Foto wird vorbereitet …';
+  zeichnen();
+  try {
+    const neu = await fotoLook({ ...teil, bild: teil.bildOriginal || teil.bild }, (t) => {
+      s.fotoLookText = t;
+      const el = fenster().querySelector('.fotolook-status');
+      if (el) el.lastChild.textContent = ' ' + t;
+    });
+    if (!teil.bildOriginal) teil.bildOriginal = teil.bild;
+    teil.bild = neu;
+    s.bild = neu;
+    await speicher.speichere('teile', teil);
+    app.neuZeichnen();
+    if (kannAnziehen(teil.kategorie)) ebenenFuer(teil).catch(() => {});
+    toast('Foto-Look fertig ✨');
+  } catch (fehler) {
+    console.error(fehler);
+    toast(String(fehler?.message || fehler).slice(0, 140));
+  } finally {
+    s.fotoLookLaeuft = false;
+    if (fenster().classList.contains('offen')) zeichnen();
+  }
+}
+
+async function originalZurueck(id) {
+  const teil = teilMitId(id);
+  if (!teil?.bildOriginal) return;
+  teil.bild = teil.bildOriginal;
+  delete teil.bildOriginal;
+  s.bild = teil.bild;
+  await speicher.speichere('teile', teil);
+  app.neuZeichnen();
+  zeichnen();
+}
+
 const fertigHTML = () => `
   <div class="schritt">
     <div class="schritt-oben mitte">
@@ -106,6 +160,7 @@ const fertigHTML = () => `
       <div class="vorschau klein"><img src="${s.bild}" alt=""></div>
       <p class="erkannt">${erkanntText()}</p>
       <button type="button" class="link" data-aktion="aendern">${TEXTE.aendern || 'Ändern'}</button>
+      ${fotoLookHTML(s.letzteId)}
     </div>
     <div class="schritt-unten">
       <button type="button" class="knopf haupt breit" data-aktion="noch-eins">+ ${TEXTE.nochEinTeil}</button>
@@ -226,6 +281,8 @@ export function start() {
         return;
       }
       case 'speichern': return speichern();
+      case 'fotolook': return fotoLookStarten(s.bearbeitenId || s.letzteId);
+      case 'original': return originalZurueck(s.bearbeitenId || s.letzteId);
       case 'noch-eins': s = { schritt: 'start', vorKategorie: s.vorKategorie }; return zeichnen();
       case 'fertig':
         schliessen();
