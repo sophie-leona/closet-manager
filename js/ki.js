@@ -1,7 +1,7 @@
 // KI-Kleidungserkennung im Browser. Läuft komplett auf dem Gerät, ohne Server und ohne Kosten.
 // Modell: SegFormer „clothes" (MIT-Lizenz). Es sagt für jeden Pixel, ob er zu Oberteil, Hose, Rock, Kleid,
 // Schuhen, Haut, Haaren … oder zum Hintergrund gehört. Liegt in modelle/ und wird erst beim ersten Foto geladen.
-import { pipeline, env, AutoProcessor, AutoModel, Tensor } from '../lib/transformers.min.js';
+import { pipeline, env, AutoProcessor, AutoModel, Tensor, CLIPVisionModelWithProjection } from '../lib/transformers.min.js';
 import { protokoll } from './hinzufuegen.js';
 
 env.allowRemoteModels = false;
@@ -78,4 +78,43 @@ export async function freistellMaske(leinwand) {
   const alpha = new Uint8Array(W * H);
   for (let i = 0; i < W * H; i++) alpha[i] = a[i * 4 + 3];
   return alpha;
+}
+
+// Dritte KI: MobileCLIP (Apple) vergleicht das freigestellte Teil mit dem Merkmal-Sheet (merkmale.js).
+// Die Beschreibungen sind vorab in Zahlen umgerechnet (modelle/merkmale.json), auf dem Handy läuft nur der Bildteil (23 MB; die kleinere 12-MB-Fassung rät nur).
+const BILD_KI = 'Xenova/mobileclip_s0';
+let bildKi, sheet;
+function bildModell() {
+  bildKi ??= CLIPVisionModelWithProjection.from_pretrained(BILD_KI, { dtype: 'fp16', device: 'wasm' });
+  bildKi.catch(() => { bildKi = null; });
+  sheet ??= fetch(new URL('../modelle/merkmale.json', import.meta.url)).then((r) => r.json());
+  sheet.catch(() => { sheet = null; });
+  return Promise.all([bildKi, sheet]);
+}
+
+// teil: Leinwand mit freigestelltem Teil (durchsichtiger Hintergrund).
+// Liefert { rock: 0.62, hose: 0.1, … } – Wahrscheinlichkeiten, die zusammen 1 ergeben.
+export async function artErkennen(teil) {
+  const [modell, merkmale] = await bildModell();
+  const S = 256, c = document.createElement('canvas'); c.width = S; c.height = S;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.fillStyle = '#fff'; g.fillRect(0, 0, S, S);
+  const f = (S * 0.92) / Math.max(teil.width, teil.height);
+  const w = teil.width * f, h = teil.height * f;
+  g.drawImage(teil, (S - w) / 2, (S - h) / 2, w, h);
+  const px = g.getImageData(0, 0, S, S).data;
+  const daten = new Float32Array(3 * S * S);
+  for (let i = 0; i < S * S; i++) for (let k = 0; k < 3; k++) daten[k * S * S + i] = px[i * 4 + k] / 255;
+  const { image_embeds } = await modell({ pixel_values: new Tensor('float32', daten, [1, 3, S, S]) });
+  const v = image_embeds.data, l = Math.hypot(...v);
+  const roh = {};
+  for (const m of merkmale) {
+    // die am besten passende Beschreibung zählt
+    roh[m.art] = Math.max(...m.vektoren.map((t) => t.reduce((s, x, i) => s + x * v[i], 0) / l));
+  }
+  const max = Math.max(...Object.values(roh));
+  let summe = 0;
+  for (const k in roh) { roh[k] = Math.exp((roh[k] - max) * 100); summe += roh[k]; }
+  for (const k in roh) roh[k] /= summe;
+  return roh;
 }

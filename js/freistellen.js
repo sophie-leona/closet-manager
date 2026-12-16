@@ -1,12 +1,13 @@
 // Schneidet ein Kleidungsstück aus einem Foto aus – mit der KI-Kleidungserkennung (ki.js).
 // Klappt bei flach gelegten Teilen, Produktfotos und Fotos, auf denen jemand das Teil trägt
 // (Haut, Hände und andere Kleidung werden dann weggelassen).
-import { erkennen, freistellMaske } from './ki.js';
+import { erkennen, freistellMaske, artErkennen } from './ki.js';
 import { ladeBild, zuschneiden } from './bild.js';
 import { feinschnitt, abstimmen, formErkennen, farbeErkennen } from './schnitt.js';
 import { protokoll } from './hinzufuegen.js';
 
 const MAX_GROESSE = 900;
+const KATEGORIE_VON = { rock: 'hosen', hose: 'hosen', oberteil: 'oberteile', kleid: 'kleider', jacke: 'jacken', schuhe: 'schuhe', accessoire: 'accessoires' };
 const OBEN = ['Upper-clothes', 'Scarf'];
 const UNTEN = ['Pants', 'Skirt', 'Belt'];
 const KLEID = ['Dress'];
@@ -73,6 +74,26 @@ export async function freistellen(quelle) {
   }
 
   const fertig = zuschneiden(leinwand, daten);
+
+  // Merkmal-Sheet: Die Bild-KI vergleicht das freigestellte Teil mit den Beschreibungen in merkmale.js.
+  // Rock oder Hose? Da helfen zusätzlich zwei Form-Merkmale: Beinlücke und Seitenverhältnis.
+  try {
+    protokoll('Art erkennen');
+    const p = await artErkennen(fertig);
+    let art = Object.entries(p).sort((a, b) => b[1] - a[1])[0][0];
+    // Nur wenn es Rock oder Hose ist, entscheiden die Form-Merkmale zwischen beiden
+    // (Ärmel oder zwei Schuhe sähen sonst auch wie „zwei Beine“ aus)
+    if (art === 'rock' || art === 'hose') {
+      if (getragen) art = anteil(['Skirt']) > anteil(['Pants']) ? 'rock' : 'hose';
+      else if (werte && werte.beine > 0.5) art = 'hose';                 // zwei getrennte Beine
+      else if (werte && werte.verhaeltnis < 1.1) art = 'rock';           // breiter als hoch, keine Beine
+      else art = p.rock > p.hose ? 'rock' : 'hose';
+    }
+    kategorie = KATEGORIE_VON[art];
+    form = art === 'rock' || art === 'hose' ? art : null;
+  } catch (e) {
+    console.warn('Bild-KI nicht verfügbar, nehme Kleidungs-KI', e);
+  }
   return { bild: fertig.toDataURL('image/png'), kategorie, form, farbe: farbeErkennen(daten), getragen };
 }
 
