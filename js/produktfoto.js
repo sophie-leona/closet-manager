@@ -1,0 +1,223 @@
+// Produktfoto-Look für ein freigestelltes Teil: Weißabgleich, Falten glätten, weiches Studiolicht.
+// Prints bleiben unverändert. Arbeitet direkt auf den RGBA-Pixeln (p), Deckkraft = Teil.
+//
+// Die Idee (Frequenztrennung): Die Helligkeit des Fotos wird in Schichten zerlegt.
+//   fein    = Webstruktur, Kanten vom Print            → bleibt immer
+//   knitter = feine Knitterlinien                      → auf das Maß der Webstruktur gebracht
+//   falten = weiche Hell-Dunkel-Wellen (Falten)         → wird stark gedämpft
+//   licht  = große Schatten, ungleichmäßiges Licht      → wird gedämpft
+// Prints sind geschützt, weil sie (a) scharfe Kanten haben, (b) oft die Farbe wechseln und
+// (c) viel stärker hell/dunkel sind als eine Falte. Dort wird nichts geglättet.
+// Nur die Helligkeit wird verändert, nie der Farbton.
+
+const ST = {
+  knitterWeg: 0.85,    // so viel der feinen Knitterlinien verschwindet
+  faltenWeg: 0.85,     // so viel der Falten verschwindet
+  lichtWeg: 0.6,       // so viel der großen Schatten verschwindet
+  verlaufWeg: 0.8,     // so viel vom Licht-Verlauf über das ganze Teil verschwindet
+  faltenTiefe: 0.32,   // stärkere Hell-Dunkel-Sprünge (log) gelten als Print, nicht als Falte
+  randSchatten: 0.07,  // Studiolicht: Kante leicht dunkler (wirkt plastisch)
+  oberlicht: 0.03,     // Studiolicht: oben einen Hauch heller
+  weissStaerke: 0.75,  // Weißabgleich: so stark wird der Farbstich korrigiert
+};
+
+export function produktfoto(p, W, H, hinten) {
+  const N = W * H;
+  const m = new Float32Array(N);
+  let n = 0;
+  for (let i = 0; i < N; i++) { m[i] = p[i * 4 + 3] / 255; if (m[i] > 0.5) n++; }
+  if (n < 500) return null;
+  const gr = Math.sqrt(n);              // typische Größe des Teils in Pixeln
+
+  const weiss = hinten ? weissabgleich(p, m, N, hinten) : null;
+
+  // Helligkeit (log, damit „doppelt so hell“ überall gleich viel zählt)
+  const L = new Float32Array(N);
+  for (let i = 0; i < N; i++) L[i] = Math.log(0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2] + 4);
+  const c1 = new Float32Array(N), c2 = new Float32Array(N);   // Farbton ohne Helligkeit
+  for (let i = 0; i < N; i++) {
+    const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2], s = r + g + b + 12;
+    c1[i] = (r - g) / s; c2[i] = (r + g - 2 * b) / s;
+  }
+
+  const r0 = Math.max(1.2, gr * 0.003), r1 = Math.max(2, gr * 0.012), r2 = gr * 0.08, r3 = gr * 0.35;
+  const f0 = weichzeichnen(L, m, W, H, r0);
+  const feinL = weichzeichnen(L, m, W, H, r1);
+
+  // ---- Print-Schutz ----
+  // (a) Druckfarbe ist viel heller/dunkler als der Stoff drumherum (eine Falte nur ein bisschen)
+  const umfeld = weichzeichnen(L, m, W, H, r2);
+  // (b) Farbwechsel: Farbton weicht vom Umfeld ab
+  const c1f = weichzeichnen(c1, m, W, H, r0), c2f = weichzeichnen(c2, m, W, H, r0);
+  const c1g = weichzeichnen(c1, m, W, H, r2), c2g = weichzeichnen(c2, m, W, H, r2);
+  const roh = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const kontrast = glatt(0.28, 0.5, Math.abs(f0[i] - umfeld[i]));
+    const farbe = glatt(0.03, 0.07, Math.hypot(c1f[i] - c1g[i], c2f[i] - c2g[i]));
+    roh[i] = Math.max(kontrast, farbe) * m[i];
+  }
+  // etwas ausweiten, damit Kanten und das Innere von Buchstaben geschützt sind
+  const breit = weichzeichnen(roh, m, W, H, r1 * 1.5);
+  const schutz = new Float32Array(N);
+  for (let i = 0; i < N; i++) schutz[i] = Math.min(1, Math.max(roh[i], breit[i] * 3));
+
+  // Knitter (feine, scharfe Linien): Die Webstruktur ist überall gleich stark, Knitter sind „zu viel“.
+  // Wo die Feinstruktur stärker als üblich ist, wird sie auf das übliche Maß gebracht.
+  const knitter = new Float32Array(N);
+  for (let i = 0; i < N; i++) knitter[i] = Math.abs(f0[i] - feinL[i]);
+  const Ek = weichzeichnen(knitter, m, W, H, r1 * 1.5);
+  const medK = median(Ek, m);
+
+  // Glatter Stoff ohne Print bestimmt, wie hell „der Stoff an sich“ hier ist
+  const w = new Float32Array(N);
+  for (let i = 0; i < N; i++) w[i] = m[i] * (1 - schutz[i]) + 1e-3 * m[i];
+  const grobL = weichzeichnen(feinL, w, W, H, r2);
+  const basisL = weichzeichnen(feinL, w, W, H, r3);
+  let summe = 0, gew = 0;
+  for (let i = 0; i < N; i++) { summe += basisL[i] * w[i]; gew += w[i]; }
+  const mittel = summe / gew;
+
+  // Studiolicht: Abstand zur Kante (weichgezeichnete Maske) und Höhe im Bild
+  const randNah = weichzeichnen(m, null, W, H, gr * 0.035);
+  let oben = H, unten = 0;
+  for (let i = 0; i < N; i++) if (m[i] > 0.5) { const y = (i / W) | 0; if (y < oben) oben = y; if (y > unten) unten = y; }
+  const hoehe = Math.max(1, unten - oben);
+
+  const tiefe = ST.faltenTiefe;
+  const neu = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (m[i] === 0) continue;
+    const frei = 1 - schutz[i];
+    const kn = f0[i] - feinL[i];
+    const ziel = Math.min(1, medK * 1.3 / (Ek[i] + 1e-6));
+    const kk = ST.knitterWeg * frei * (1 - ziel);
+    const falten = feinL[i] - grobL[i], licht = grobL[i] - basisL[i], verlauf = basisL[i] - mittel;
+    // Je tiefer der Hell-Dunkel-Sprung, desto eher Print: dann weniger glätten
+    const kf = ST.faltenWeg * frei * Math.exp(-((falten / tiefe) ** 2));
+    const kl = ST.lichtWeg * frei * Math.exp(-((licht / (tiefe * 1.5)) ** 2));
+    let d = -(kn * kk + falten * kf + licht * kl + verlauf * ST.verlaufWeg);
+    const y = ((i / W) | 0) - oben;
+    d += ST.oberlicht * (0.5 - y / hoehe) * 2;
+    d -= ST.randSchatten * (1 - glatt(0.5, 0.98, randNah[i]));
+    neu[i] = d;
+  }
+
+  for (let i = 0; i < N; i++) {
+    if (m[i] === 0) continue;
+    const f = Math.exp(neu[i]);
+    p[i * 4] = Math.min(255, p[i * 4] * f);
+    p[i * 4 + 1] = Math.min(255, p[i * 4 + 1] * f);
+    p[i * 4 + 2] = Math.min(255, p[i * 4 + 2] * f);
+  }
+  const neutral = weissUndGrau(p, m, N, schutz, !!(weiss && weiss.fr));
+  return { weiss, neutral, schutzAnteil: +mittelWert(schutz, m).toFixed(2) };
+}
+
+// Hintergrund als Farbkarte: Boden, Bett, Papier sind meist farblos (weiß/grau).
+// Hat der Hintergrund einen Stich (gelbes Lampenlicht), wird er auch aus dem Teil herausgerechnet.
+function weissabgleich(p, m, N, hinten) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < N; i++) {
+    if (!hinten[i] || m[i] > 0) continue;
+    const R = p[i * 4], G = p[i * 4 + 1], B = p[i * 4 + 2];
+    const l = (R + G + B) / 3;
+    if (l < 40 || l > 250) continue;            // zu dunkel oder ausgebrannt: nichts zu messen
+    r += R; g += G; b += B; n++;
+  }
+  if (n < 2000) return null;
+  r /= n; g /= n; b /= n;
+  const grau = (r + g + b) / 3;
+  const abw = Math.max(Math.abs(r / grau - 1), Math.abs(g / grau - 1), Math.abs(b / grau - 1));
+  if (abw > 0.2) return { uebersprungen: 'bunter Hintergrund', r, g, b };  // z. B. Holzboden, buntes Laken
+  const k = ST.weissStaerke;
+  const fr = 1 + (grau / r - 1) * k, fg = 1 + (grau / g - 1) * k, fb = 1 + (grau / b - 1) * k;
+  for (let i = 0; i < N; i++) {
+    if (m[i] === 0) continue;
+    p[i * 4] = Math.min(255, p[i * 4] * fr);
+    p[i * 4 + 1] = Math.min(255, p[i * 4 + 1] * fg);
+    p[i * 4 + 2] = Math.min(255, p[i * 4 + 2] * fb);
+  }
+  return { fr, fg, fb };
+}
+
+// Weiße und graue Teile unter Lampenlicht werden gelblich und wirken grau.
+// Ist das Teil fast farblos (Stoff ohne Print), wird der Stich entfernt; helle Teile werden auf Weiß gehoben.
+// Kräftig farbige oder beige Teile (deutlicher Farbton) bleiben, wie sie sind.
+function weissUndGrau(p, m, N, schutz, schonAbgeglichen) {
+  let r = 0, g = 0, b = 0, n = 0;
+  const hell = [];
+  for (let i = 0; i < N; i += 2) {
+    if (m[i] < 0.95 || schutz[i] > 0.3) continue;
+    r += p[i * 4]; g += p[i * 4 + 1]; b += p[i * 4 + 2]; n++;
+    hell.push(0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2]);
+  }
+  if (n < 300) return null;
+  r /= n; g /= n; b /= n;
+  const s = r + g + b + 12;
+  const stich = Math.hypot((r - g) / s, (r + g - 2 * b) / s);
+  if (stich > 0.1) return { farbig: +stich.toFixed(3) };
+  const grau = (r + g + b) / 3;
+  const k = schonAbgeglichen ? 0 : 0.85;
+  let fr = 1 + (grau / r - 1) * k, fg = 1 + (grau / g - 1) * k, fb = 1 + (grau / b - 1) * k;
+  hell.sort((x, y) => x - y);
+  const p50 = hell[hell.length >> 1];
+  // hell und farblos = weißes Teil: auf Studio-Weiß heben
+  const heben = p50 > 185 ? Math.min(1.22, 238 / p50) : 1;
+  fr *= heben; fg *= heben; fb *= heben;
+  for (let i = 0; i < N; i++) {
+    if (m[i] === 0) continue;
+    p[i * 4] = Math.min(255, p[i * 4] * fr);
+    p[i * 4 + 1] = Math.min(255, p[i * 4 + 1] * fg);
+    p[i * 4 + 2] = Math.min(255, p[i * 4 + 2] * fb);
+  }
+  return { stich: +stich.toFixed(3), heben: +heben.toFixed(2) };
+}
+
+// ---- Hilfen ----
+const glatt = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+function median(werte, m) {
+  const a = [];
+  for (let i = 0; i < werte.length; i += 5) if (m[i] > 0.9) a.push(werte[i]);
+  a.sort((x, y) => x - y);
+  return a[a.length >> 1] || 1e-3;
+}
+function mittelWert(werte, m) {
+  let s = 0, n = 0;
+  for (let i = 0; i < werte.length; i++) if (m[i] > 0.5) { s += werte[i]; n++; }
+  return n ? s / n : 0;
+}
+
+// Weichzeichnen nur innerhalb des Teils (gewichtet): Hintergrund färbt nicht ab.
+function weichzeichnen(v, w, W, H, r) {
+  const N = W * H;
+  if (!w) return kasten3(Float32Array.from(v), W, H, r);
+  const vw = new Float32Array(N);
+  for (let i = 0; i < N; i++) vw[i] = v[i] * w[i];
+  const a = kasten3(vw, W, H, r), b = kasten3(Float32Array.from(w), W, H, r);
+  for (let i = 0; i < N; i++) a[i] = b[i] > 1e-5 ? a[i] / b[i] : v[i];
+  return a;
+}
+
+// 3× Kastenfilter ≈ Gaußscher Weichzeichner, in beide Richtungen
+function kasten3(a, W, H, r) {
+  r = Math.max(1, Math.round(r / 1.7));
+  const t = new Float32Array(Math.max(W, H));
+  for (let k = 0; k < 3; k++) {
+    for (let y = 0; y < H; y++) zeile(a, y * W, 1, W, r, t);
+    for (let x = 0; x < W; x++) zeile(a, x, W, H, r, t);
+  }
+  return a;
+}
+function zeile(a, start, schritt, n, r, t) {
+  let s = 0;
+  const d = 2 * r + 1;
+  for (let i = -r; i <= r; i++) if (i >= 0 && i < n) s += a[start + i * schritt];
+  for (let i = 0; i < n; i++) {
+    t[i] = s / d;
+    const raus = i - r, rein = i + r + 1;
+    if (raus >= 0) s -= a[start + raus * schritt];
+    if (rein < n) s += a[start + rein * schritt];
+  }
+  for (let i = 0; i < n; i++) a[start + i * schritt] = t[i];
+}

@@ -5,6 +5,7 @@ import { erkennen, freistellMaske, artErkennen } from './ki.js';
 import { ladeBild, zuschneiden } from './bild.js';
 import { feinschnitt, abstimmen, formErkennen, farbeErkennen } from './schnitt.js';
 import { protokoll } from './hinzufuegen.js';
+import { produktfoto } from './produktfoto.js';
 
 const MAX_GROESSE = 900;
 const KATEGORIE_VON = { rock: 'hosen', hose: 'hosen', oberteil: 'oberteile', kleid: 'kleider', jacke: 'jacken', schuhe: 'schuhe', accessoire: 'accessoires' };
@@ -14,7 +15,7 @@ const KLEID = ['Dress'];
 const SCHUHE = ['Left-shoe', 'Right-shoe'];
 const MENSCH = ['Face', 'Hair', 'Left-arm', 'Right-arm', 'Left-leg', 'Right-leg'];
 
-export async function freistellen(quelle) {
+export async function freistellen(quelle, { glaetten = true } = {}) {
   const bild = await ladeBild(quelle);
   const f = Math.min(1, MAX_GROESSE / Math.max(bild.naturalWidth, bild.naturalHeight));
   const W = Math.round(bild.naturalWidth * f), H = Math.round(bild.naturalHeight * f);
@@ -60,6 +61,16 @@ export async function freistellen(quelle) {
   } catch (e) {
     console.warn('Freistell-KI nicht verfügbar, nehme Farbvergleich', e);
     feinschnitt(daten.data, maske, haut, W, H);
+  }
+  // Produktfoto-Look: Weißabgleich am Hintergrund, Falten glätten, Studiolicht (Prints bleiben)
+  if (glaetten) {
+    try {
+      protokoll('glätten');
+      const hg = masken.Background, hinten = new Uint8Array(N);
+      if (hg) for (let i = 0; i < N; i++) hinten[i] = hg[i] > 127 && !haut[i] ? 1 : 0;
+      const info = produktfoto(daten.data, W, H, hg ? hinten : null);
+      console.info('Produktfoto', info);
+    } catch (e) { console.warn('Glätten übersprungen', e); }
   }
   ctx.putImageData(daten, 0, 0);
 
