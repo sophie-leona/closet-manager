@@ -116,3 +116,28 @@ async function start() {
 
 document.getElementById('laden-text').textContent = TEXTE.einraeumen;
 start();
+
+// ---------- Aktualisieren ----------
+// Der Service Worker (sw.js) holt App-Dateien immer frisch. Zusätzlich prüft die App beim Start und
+// jedes Mal, wenn man sie wieder nach vorne holt, ob es einen neuen Stand gibt, und lädt dann neu.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+let geladenerStand = null;
+async function standHolen() {
+  try { return (await (await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' })).json()).stand; } catch { return null; }
+}
+(async () => {
+  geladenerStand = await standHolen();
+  if (!geladenerStand) return;
+  const vorher = localStorage.getItem('closet-stand');
+  localStorage.setItem('closet-stand', geladenerStand);
+  if (vorher && vorher !== geladenerStand) setTimeout(() => toast(`Neue Version geladen · Stand ${geladenerStand}`), 1200);
+})();
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !geladenerStand) return;
+  if (document.getElementById('hinzufuegen')?.classList.contains('offen')) return; // nicht mitten im Hinzufügen
+  const neu = await standHolen();
+  if (neu && neu !== geladenerStand) location.reload();
+});

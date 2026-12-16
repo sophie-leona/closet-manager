@@ -142,7 +142,8 @@ function auswahlOeffnen(reiheId) {
 function einstellungenOeffnen() {
   blattOeffnen(TEXTE.einstellungen, `
     <p class="blatt-text">${TEXTE.einstellungenText}</p>
-    <button type="button" class="knopf zweit breit" data-zuruecksetzen>${TEXTE.zuruecksetzen}</button>`,
+    <button type="button" class="knopf zweit breit" data-zuruecksetzen>${TEXTE.zuruecksetzen}</button>
+    <p class="blatt-text" style="margin-top:14px;text-align:center">App-Version: Stand ${localStorage.getItem('closet-stand') || '–'}</p>`,
   async (e) => {
     const k = e.target.closest('[data-zuruecksetzen]');
     if (!k) return;
