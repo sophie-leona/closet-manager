@@ -32,7 +32,7 @@ function bereinigen() {
 
 const kopfHTML = () => `
   <header class="kopf">
-    <h1>${TEXTE.outfitTitel}</h1>
+    <h1 class="nur-vorlesen">${TEXTE.outfitTitel}</h1>
     <button type="button" class="symbol-knopf" data-aktion="einstellungen" aria-label="${TEXTE.einstellungen}">⚙</button>
   </header>`;
 

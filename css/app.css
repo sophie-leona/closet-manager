@@ -246,7 +246,10 @@ h1.klein { font-size: 20px; }
 .aktionen { display: flex; gap: 12px; padding: 8px 16px 14px; }
 .aktionen .knopf { flex: 1; min-height: 52px; }
 /* Outfit-Seite: zwei runde Knöpfe links unten übereinander (Herz = Speichern, Pfeile = Zufall) */
-.aktionen-rund { position: absolute; left: 16px; bottom: 16px; z-index: 2; display: flex; flex-direction: column; gap: 12px; }
+.aktionen-rund { position: absolute; left: 16px; top: max(env(safe-area-inset-top), 14px); z-index: 2; display: flex; flex-direction: column; gap: 12px; }
+#ansicht-outfit .kopf .symbol-knopf { margin-left: auto; }
+/* Titel nur für Screenreader, sichtbar ist er nicht */
+.nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .knopf-rund { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--flaeche); border: 1.5px solid var(--linie); color: var(--schrift); box-shadow: var(--schatten); transition: transform .1s ease, background .15s ease; }
 .knopf-rund:active { transform: scale(.94); background: var(--flaeche-2); }
 .knopf-rund svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
