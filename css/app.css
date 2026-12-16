@@ -288,10 +288,11 @@ h1.klein { font-size: 20px; }
 .reiter-knopf.aktiv { background: var(--schrift); border-color: var(--schrift); color: var(--hintergrund); }
 .anzahl { font-size: 13px; opacity: .7; }
 
-.raster { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.raster-3 { grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.raster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.raster-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 
 .karte {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -303,8 +304,9 @@ h1.klein { font-size: 20px; }
   box-shadow: var(--schatten);
 }
 .karte:active { transform: scale(.98); }
-.karte-bild { display: grid; place-items: center; aspect-ratio: 1; padding: 6px; }
-.karte-bild img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.karte-bild { position: relative; display: grid; place-items: center; aspect-ratio: 1; padding: 6px; min-width: 0; overflow: hidden; }
+/* Foto immer ins quadratische Feld einpassen, egal wie hoch oder breit es ist */
+.karte-bild img { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); object-fit: contain; }
 .karte-text { display: flex; align-items: center; gap: 6px; padding: 0 4px 2px; font-size: var(--groesse-klein); font-weight: 500; }
 .karte.gewaehlt { border-color: var(--akzent); box-shadow: 0 0 0 2px var(--akzent); }
 .karte.neu { animation: aufleuchten 1.6s ease; }
