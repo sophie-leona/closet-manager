@@ -40,11 +40,6 @@ function zeichnen() {
 }
 
 // ---- Anprobe: das Teil an der Puppe, mit Reglern zum Anpassen ----
-const REGLER = [
-  { id: 'breite', name: 'Breite', min: 0.8, max: 1.25, schritt: 0.01 },
-  { id: 'laenge', name: 'Länge',  min: 0.8, max: 1.25, schritt: 0.01 },
-  { id: 'hoehe',  name: 'Höhe',   min: -12, max: 12,   schritt: 0.5 },
-];
 let anprobeNr = 0;
 async function anprobeZeichnen() {
   const ort = fenster().querySelector('[data-anprobe]');
@@ -90,12 +85,7 @@ function einordnenHTML() {
     <div class="scroll schritt-oben">
       ${kannAnziehen(s.kategorie) ? `
       <div class="vorschau anprobe"><div class="figur" data-anprobe style="aspect-ratio:${PUPPE.seitenverhaeltnis}"></div></div>
-      <div class="regler">
-        ${REGLER.map((r) => `
-          <label><span>${r.name}</span>
-            <input type="range" data-regler="${r.id}" min="${r.min}" max="${r.max}" step="${r.schritt}" value="${s.anpassung[r.id]}">
-          </label>`).join('')}
-      </div>` : `<div class="vorschau"><img src="${s.bild}" alt=""></div>`}
+` : `<div class="vorschau"><img src="${s.bild}" alt=""></div>`}
       ${s.bearbeitenId ? '' : `<button type="button" class="link" data-aktion="nochmal">↺ ${TEXTE.nochmal}</button>`}
       <h2>${TEXTE.wasIstDas}</h2>
       <div class="kacheln">
@@ -159,6 +149,7 @@ async function fotoVerarbeiten(datei) {
     s.bild = ergebnis.bild;
     s.farbe = ergebnis.farbe;
     s.getragen = ergebnis.getragen;
+    s.form = ergebnis.form;
     s.anpassung = { ...STANDARD_ANPASSUNG };
     s.kategorie = s.vorKategorie || ergebnis.kategorie;
     protokoll('an die Puppe anziehen');
@@ -191,7 +182,7 @@ async function speichern() {
     toast(TEXTE.aenderungenGespeichert);
     return;
   }
-  const teil = { id: neueId(), bild: s.bild, kategorie: s.kategorie, farbe: s.farbe, getragen: !!s.getragen, anpassung: s.anpassung, datum: Date.now() };
+  const teil = { id: neueId(), bild: s.bild, kategorie: s.kategorie, form: s.form || null, farbe: s.farbe, getragen: !!s.getragen, anpassung: s.anpassung, datum: Date.now() };
   zustand.teile.push(teil);
   s.letzteId = teil.id;
   s.schritt = 'fertig';
@@ -208,14 +199,6 @@ export function start() {
     const datei = e.target.files?.[0];
     e.target.value = '';
     if (datei) fotoVerarbeiten(datei);
-  });
-
-  let warteRegler = null;
-  el.addEventListener('input', (e) => {
-    if (!e.target.matches('[data-regler]')) return;
-    s.anpassung = { ...s.anpassung, [e.target.dataset.regler]: Number(e.target.value) };
-    clearTimeout(warteRegler);
-    warteRegler = setTimeout(anprobeZeichnen, 60);
   });
 
   el.addEventListener('click', (e) => {
