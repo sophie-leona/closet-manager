@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 500" width="400" height="1000">
+  <!-- Kopf und Hals als eigene Ebene (verdecken den hinteren Kragen eines Oberteils) -->
+  <defs>
+    <filter id="rund" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="b"/>
+      <feComponentTransfer in="b" result="rand"><feFuncA type="linear" slope="-1.15" intercept="1"/></feComponentTransfer>
+      <feFlood flood-color="#000" flood-opacity=".26"/>
+      <feComposite in2="rand" operator="in" result="s"/>
+      <feComposite in="s" in2="SourceAlpha" operator="in" result="innen"/>
+      <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="innen"/></feMerge>
+    </filter><radialGradient id="kopf" cx=".42" cy=".38" r=".7"><stop offset="0" stop-color="#FAFAFA"/><stop offset=".7" stop-color="#E6E6E6"/><stop offset="1" stop-color="#D2D2D2"/></radialGradient>
+    <mask id="ausblenden" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="500">
+      <rect x="0" y="0" width="200" height="500" fill="url(#aus-verlauf)"/>
+    </mask>
+    <linearGradient id="aus-verlauf" gradientUnits="userSpaceOnUse" x1="0" y1="86.4" x2="0" y2="91.4">
+      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g mask="url(#ausblenden)">
+    <path d="M89.5 64.5 L89.4 65.6 L89.4 66.6 L89.6 67.5 L89.7 68.4 L90.0 69.2 L90.4 69.8 L90.8 70.4 L91.3 71.0 L91.9 71.4 L92.4 71.8 L92.7 72.1 L92.9 72.4 L92.9 72.6 L92.7 72.8 L92.4 72.9 L91.9 72.9 L91.3 72.9 L90.8 73.1 L90.4 73.5 L90.0 74.1 L89.7 74.8 L89.4 75.7 L89.3 76.8 L89.2 78.1 L89.2 79.6 L89.2 81.0 L89.1 82.2 L89.0 83.2 L88.9 84.1 L88.7 84.9 L88.5 85.5 L88.3 86.0 L88.0 86.3 L87.9 86.7 L88.0 87.0 L88.2 87.4 L88.7 87.8 L89.3 88.3 L90.1 88.7 L91.1 89.2 L92.2 89.7 L93.4 90.1 L94.5 90.5 L95.6 90.8 L96.6 91.0 L97.7 91.2 L98.7 91.4 L99.7 91.4 L100.7 91.4 L101.7 91.4 L102.8 91.2 L103.8 91.0 L104.9 90.8 L106.0 90.5 L107.1 90.1 L108.2 89.7 L109.4 89.2 L110.4 88.7 L111.1 88.3 L111.8 87.8 L112.2 87.4 L112.5 87.0 L112.6 86.7 L112.5 86.3 L112.2 86.0 L111.9 85.5 L111.7 84.9 L111.6 84.1 L111.4 83.2 L111.3 82.2 L111.3 81.0 L111.2 79.6 L111.2 78.1 L111.1 76.8 L111.0 75.7 L110.8 74.8 L110.5 74.1 L110.1 73.5 L109.6 73.1 L109.1 72.9 L108.5 72.9 L108.0 72.9 L107.7 72.8 L107.6 72.6 L107.6 72.4 L107.7 72.1 L108.0 71.8 L108.5 71.4 L109.1 71.0 L109.6 70.4 L110.1 69.8 L110.5 69.2 L110.8 68.4 L111.0 67.5 L111.1 66.6 L111.2 65.6 L111.2 64.5 L110.9 63.5 L110.2 62.7 L109.2 62.0 L107.8 61.5 L106.2 61.0 L104.1 60.8 L101.8 60.6 L99.1 60.6 L96.7 60.8 L94.7 61.0 L93.0 61.5 L91.6 62.0 L90.6 62.7 L89.9 63.5Z" fill="#EFEFEF" filter="url(#rund)"/>
+    <path d="M89.5 64.5 L89.4 65.6 L89.4 66.6 L89.6 67.5 L89.7 68.4 L90.0 69.2 L90.4 69.8 L90.8 70.4 L91.3 71.0 L91.9 71.4 L92.4 71.8 L92.7 72.1 L92.9 72.4 L92.9 72.6 L92.7 72.8 L92.4 72.9 L91.9 72.9 L91.3 72.9 L90.8 73.1 L90.4 73.5 L90.0 74.1 L89.7 74.8 L89.4 75.7 L89.3 76.8 L89.2 78.1 L89.2 79.6 L89.2 81.0 L89.1 82.2 L89.0 83.2 L88.9 84.1 L88.7 84.9 L88.5 85.5 L88.3 86.0 L88.0 86.3 L87.9 86.7 L88.0 87.0 L88.2 87.4 L88.7 87.8 L89.3 88.3 L90.1 88.7 L91.1 89.2 L92.2 89.7 L93.4 90.1 L94.5 90.5 L95.6 90.8 L96.6 91.0 L97.7 91.2 L98.7 91.4 L99.7 91.4 L100.7 91.4 L101.7 91.4 L102.8 91.2 L103.8 91.0 L104.9 90.8 L106.0 90.5 L107.1 90.1 L108.2 89.7 L109.4 89.2 L110.4 88.7 L111.1 88.3 L111.8 87.8 L112.2 87.4 L112.5 87.0 L112.6 86.7 L112.5 86.3 L112.2 86.0 L111.9 85.5 L111.7 84.9 L111.6 84.1 L111.4 83.2 L111.3 82.2 L111.3 81.0 L111.2 79.6 L111.2 78.1 L111.1 76.8 L111.0 75.7 L110.8 74.8 L110.5 74.1 L110.1 73.5 L109.6 73.1 L109.1 72.9 L108.5 72.9 L108.0 72.9 L107.7 72.8 L107.6 72.6 L107.6 72.4 L107.7 72.1 L108.0 71.8 L108.5 71.4 L109.1 71.0 L109.6 70.4 L110.1 69.8 L110.5 69.2 L110.8 68.4 L111.0 67.5 L111.1 66.6 L111.2 65.6 L111.2 64.5 L110.9 63.5 L110.2 62.7 L109.2 62.0 L107.8 61.5 L106.2 61.0 L104.1 60.8 L101.8 60.6 L99.1 60.6 L96.7 60.8 L94.7 61.0 L93.0 61.5 L91.6 62.0 L90.6 62.7 L89.9 63.5Z" fill="none" stroke="#BDBDBD" stroke-width="1"/>
+  </g>
+  <ellipse cx="100.0" cy="43.9" rx="20.2" ry="29.9" fill="url(#kopf)" stroke="#BDBDBD" stroke-width="1"/>
+</svg>

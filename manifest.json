@@ -1,0 +1,9 @@
+{
+  "name": "Closet Manager",
+  "short_name": "Closet",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "icons": [{ "src": "bilder/puppe.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

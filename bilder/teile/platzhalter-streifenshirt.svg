@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150" width="800" height="600">
+  <!-- flach liegendes T-Shirt, echte Proportionen (Breite 50 cm, Länge 68 cm) -->
+  <defs>
+    <pattern id="streifen" width="10" height="12" patternUnits="userSpaceOnUse">
+      <rect width="10" height="12" fill="#F3ECDF"/><rect y="7" width="10" height="5" fill="#2E3F66"/>
+    </pattern>
+  </defs>
+  <path d="M72 6 Q100 22 128 6 L190 36 L172 76 L150 64 L150 144 L50 144 L50 64 L28 76 L10 36 Z" fill="url(#streifen)" stroke="#2E3F66" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M72 6 Q100 22 128 6" stroke="#2E3F66" stroke-width="4" fill="none"/>
+</svg>

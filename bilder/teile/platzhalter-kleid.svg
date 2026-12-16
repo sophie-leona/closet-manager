@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 222" width="480" height="888">
+  <!-- flach liegendes Trägerkleid, echte Proportionen (Taille 36 cm, Länge 100 cm) -->
+  <path d="M36 2 H44 L46 34 H74 L76 2 H84 L90 40 Q94 62 88 80 L112 214 Q60 222 8 214 L32 80 Q26 62 30 40 Z" fill="#A63A3F" stroke="#7A2429" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M32 80 Q60 86 88 80" stroke="#7A2429" stroke-width="1.5" fill="none"/>
+  <g fill="#F2D9C9" opacity=".85">
+    <circle cx="48" cy="112" r="2.5"/><circle cx="74" cy="128" r="2.5"/><circle cx="40" cy="158" r="2.5"/><circle cx="82" cy="170" r="2.5"/>
+    <circle cx="60" cy="190" r="2.5"/><circle cx="28" cy="200" r="2.5"/><circle cx="96" cy="202" r="2.5"/><circle cx="60" cy="58" r="2.5"/>
+  </g>
+</svg>

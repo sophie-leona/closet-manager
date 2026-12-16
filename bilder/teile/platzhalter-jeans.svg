@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 110 216" width="440" height="864">
+  <!-- flach liegende Jeans, echte Proportionen (Bund 40 cm, Länge 105 cm) -->
+  <path d="M15 2 H95 L105 42 L98 122 L96 212 H56 L55 60 L54 212 H14 L12 122 L5 42 Z" fill="#4A6A9C" stroke="#2F4A75" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M15 2 H95 L96.5 12 H13.5 Z" fill="#3F5D8C" stroke="#2F4A75" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M55 12 V52" stroke="#2F4A75" stroke-width="1.5"/>
+  <path d="M20 13 Q28 30 42 14 M90 13 Q82 30 68 14" stroke="#D1A85E" stroke-width="1.2" fill="none" stroke-dasharray="3 2"/>
+  <circle cx="55" cy="7" r="2" fill="#D1A85E"/>
+</svg>

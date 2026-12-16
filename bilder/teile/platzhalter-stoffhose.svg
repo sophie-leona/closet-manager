@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 216" width="480" height="864">
+  <!-- flach liegende Stoffhose mit weitem Bein -->
+  <path d="M20 2 H100 L110 42 L116 212 H62 L60 62 L58 212 H4 L10 42 Z" fill="#CDB48A" stroke="#9E8660" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M20 2 H100 L101.5 12 H18.5 Z" fill="#C2A87C" stroke="#9E8660" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M38 12 L32 212 M82 12 L88 212" stroke="#B49C72" stroke-width="1"/>
+</svg>

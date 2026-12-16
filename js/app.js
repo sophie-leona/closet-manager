@@ -1,0 +1,115 @@
+// Startpunkt der App: lädt die Daten und verbindet die drei Bereiche.
+import { zustand, app } from './zustand.js';
+import { TEXTE } from './einstellungen.js';
+import { BEISPIEL_TEILE, BEISPIEL_OUTFITS, BEISPIEL_VERSION } from './beispiel.js';
+import { alleVorbereiten } from './anziehen.js';
+import { uiStart } from './ui.js';
+import * as speicher from './speicher.js';
+import * as outfit from './outfit.js';
+import * as schrank from './schrank.js';
+import * as hinzufuegen from './hinzufuegen.js';
+
+// ---------- Wege zwischen den Bereichen ----------
+
+app.zeigeTab = (tab) => {
+  zustand.tab = tab;
+  document.querySelectorAll('.ansicht').forEach((a) => a.classList.toggle('aktiv', a.id === `ansicht-${tab}`));
+  document.querySelectorAll('.tab').forEach((t) => {
+    const an = t.dataset.tab === tab;
+    t.classList.toggle('aktiv', an);
+    if (an) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
+  if (tab !== 'schrank') schrank.detailZu();
+  if (tab === 'outfit') outfit.zeichnen(); else schrank.zeichnen();
+};
+
+app.neuZeichnen = () => {
+  outfit.zeichnen();
+  schrank.zeichnen();
+};
+
+app.zeigeSchrank = (modus, optionen) => {
+  schrank.setze(modus, optionen);
+  app.zeigeTab('schrank');
+};
+
+app.anziehen = (teil) => {
+  outfit.anziehen(teil);
+  app.zeigeTab('outfit');
+};
+
+app.outfitLaden = (o) => {
+  if (!o) return;
+  outfit.outfitLaden(o);
+  app.zeigeTab('outfit');
+};
+
+app.hinzufuegen = (optionen) => hinzufuegen.oeffnen(optionen);
+app.bearbeiten = (teil) => hinzufuegen.bearbeiten(teil);
+
+app.beispielLaden = async () => {
+  await speicher.leere('teile');
+  await speicher.leere('outfits');
+  const jetzt = Date.now();
+  const teile = [];
+  for (const [i, b] of BEISPIEL_TEILE.entries()) {
+    try {
+      // Beispielbilder sind schon freigestellt: direkt als Bild speichern
+      const blob = await (await fetch(b.datei)).blob();
+      const alsDaten = (bl) => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = nein; r.readAsDataURL(bl); });
+      const bild = await alsDaten(blob);
+      const ki = b.ki ? await alsDaten(await (await fetch(b.ki)).blob()) : undefined;
+      teile.push({ id: b.id, bild, ki, kategorie: b.kategorie, farbe: b.farbe, getragen: !!b.getragen, datum: b.datum ? Date.parse(b.datum + 'T12:00') : jetzt + i });
+    } catch (fehler) {
+      console.warn('Beispielbild fehlt:', b.datei, fehler);
+    }
+  }
+  const outfits = BEISPIEL_OUTFITS
+    .filter((o) => [o.oben, o.hose, o.schuhe].every((id) => !id || teile.some((t) => t.id === id)))
+    .map((o, i) => ({ ...o, datum: o.datum ? Date.parse(o.datum + 'T12:00') : jetzt + i }));
+  for (const t of teile) await speicher.speichere('teile', t);
+  for (const o of outfits) await speicher.speichere('outfits', o);
+  await speicher.metaSchreiben('eingerichtet', BEISPIEL_VERSION);
+
+  zustand.teile = teile;
+  zustand.outfits = outfits;
+  outfit.zuruecksetzen();
+  app.neuZeichnen();
+};
+
+// ---------- Start ----------
+
+async function start() {
+  uiStart();
+  outfit.start();
+  schrank.start();
+  hinzufuegen.start();
+
+  document.querySelector('.tabs').addEventListener('click', (e) => {
+    const knopf = e.target.closest('button');
+    if (!knopf) return;
+    if (knopf.dataset.tab) app.zeigeTab(knopf.dataset.tab);
+    else if (knopf.dataset.aktion === 'hinzufuegen') app.hinzufuegen();
+  });
+
+  navigator.storage?.persist?.().catch(() => {});
+
+  try {
+    if ((await speicher.metaLesen('eingerichtet')) === BEISPIEL_VERSION) {
+      zustand.teile = await speicher.alle('teile');
+      zustand.outfits = await speicher.alle('outfits');
+    } else {
+      await app.beispielLaden();
+    }
+    // alle Teile einmal an die Puppe anziehen, damit das Swipen danach sofort geht
+    await alleVorbereiten(zustand.teile);
+  } catch (fehler) {
+    console.error('Speicher nicht verfügbar:', fehler);
+  }
+
+  document.getElementById('laden')?.remove();
+  app.zeigeTab('outfit');
+}
+
+document.getElementById('laden-text').textContent = TEXTE.einraeumen;
+start();

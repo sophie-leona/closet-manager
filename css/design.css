@@ -1,0 +1,41 @@
+/* ✏️ DESIGN – hier änderst du den Look der ganzen App.
+   Farben, Schriften und Größen werden überall in der App aus diesen Werten genommen.
+   Aktuell: neutrales Schwarz-Weiß, damit erst mal der Aufbau im Vordergrund steht.
+   (Die Vintage-Version: Creme #F5EFE4, Dunkelbraun #3B2A20, Weinrot #7A2E3A, Serifen-Überschriften.) */
+
+:root {
+  /* Farben */
+  --rahmen:        #E5E5E5;  /* am Mac: Fläche um das Handy */
+  --hintergrund:   #FFFFFF;  /* Hintergrund der App */
+  --flaeche:       #FFFFFF;  /* Karten, Fenster von unten */
+  --flaeche-2:     #F2F2F2;  /* etwas dunkler: Reiter, Umschalter */
+  --linie:         #D9D9D9;  /* Rahmen und Trennlinien */
+  --schrift:       #111111;  /* normaler Text */
+  --schrift-leise: #666666;  /* Nebeninfos */
+  --akzent:        #111111;  /* Hauptknöpfe und das + */
+  --akzent-dunkel: #333333;  /* Akzent beim Drücken */
+  --akzent-hell:   #F2F2F2;  /* Hintergrund ausgewählter Kacheln */
+  --auf-akzent:    #FFFFFF;  /* Schrift auf dem Akzent */
+  --gefahr:        #111111;  /* Löschen */
+  --schattenfarbe: 0, 0, 0;  /* für Schatten (R, G, B) */
+
+  /* Schriften */
+  --schrift-titel: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --schrift-text:  -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --groesse-text:  16px;
+  --groesse-klein: 14px;
+  --groesse-titel: 28px;
+
+  /* Formen */
+  --rundung:       14px;      /* Karten */
+  --rundung-knopf: 999px;     /* Knöpfe (ganz rund) */
+  --tippflaeche:   48px;      /* Mindestgröße für alles Antippbare */
+  --schatten:      0 1px 4px rgba(0, 0, 0, .06);
+  --tableiste:     68px;      /* Höhe der Tab-Leiste unten */
+
+  /* Handy-Rahmen am Mac: aktueller Standard (iPhone 16 Pro / 17 / 17 Pro, Figma-Frame 402 × 874).
+     Ist das Fenster zu niedrig, wird der Rahmen im gleichen Seitenverhältnis kleiner. */
+  --handy-breite:  402;      /* in Punkten, ohne px */
+  --handy-hoehe:   874;
+  --geraeterand:   12px;     /* Rand ums Display in Hintergrundfarbe: macht den Rahmen etwas breiter, wie ein echtes Handy */
+}

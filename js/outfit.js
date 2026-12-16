@@ -1,0 +1,217 @@
+// Tab „Outfit": Puppe mit drei Reihen zum Durchwischen, Zufall und Speichern.
+import { zustand, app, teilMitId, neueId } from './zustand.js';
+import { REIHEN, TEXTE } from './einstellungen.js';
+import { figurHTML, istKleid } from './figur.js';
+import { toast, blattOeffnen, blattSchliessen } from './ui.js';
+import * as speicher from './speicher.js';
+
+const auswahl = { oben: null, hose: null, schuhe: null };
+let animation = {};       // reihe → 'links' oder 'rechts'
+let gewischt = false;     // verhindert, dass nach dem Wischen auch noch „Antippen" ausgelöst wird
+let hinweisWeg = false;   // Wisch-Hinweis nur kurz am Anfang, bis zur ersten Berührung
+
+function hinweisAusblenden() {
+  if (hinweisWeg) return;
+  hinweisWeg = true;
+  document.querySelector('.wisch-hinweis')?.classList.add('weg');
+}
+
+const ansicht = () => document.getElementById('ansicht-outfit');
+const reiheMitId = (id) => REIHEN.find((r) => r.id === id);
+
+export const liste = (reihe) =>
+  zustand.teile.filter((t) => reihe.kategorien.includes(t.kategorie)).sort((a, b) => a.datum - b.datum);
+
+// Sorgt dafür, dass jede Reihe ein gültiges Teil gewählt hat
+function bereinigen() {
+  for (const r of REIHEN) {
+    const l = liste(r);
+    if (!l.some((t) => t.id === auswahl[r.id])) auswahl[r.id] = l[0]?.id ?? null;
+  }
+}
+
+const kopfHTML = () => `
+  <header class="kopf">
+    <h1>${TEXTE.outfitTitel}</h1>
+    <button type="button" class="symbol-knopf" data-aktion="einstellungen" aria-label="${TEXTE.einstellungen}">⚙</button>
+  </header>`;
+
+export function zeichnen() {
+  bereinigen();
+  if (!zustand.teile.length) {
+    ansicht().innerHTML = kopfHTML() + `
+      <div class="leer gross">
+        <img class="leer-puppe" src="bilder/puppe.svg" alt="">
+        <h2>${TEXTE.leerTitel}</h2>
+        <p>${TEXTE.leerText}</p>
+        <button type="button" class="knopf haupt" data-aktion="leer-hinzufuegen">${TEXTE.leerKnopf}</button>
+      </div>`;
+    return;
+  }
+
+  const leereReihen = REIHEN.filter((r) => !liste(r).length).map((r) => r.id);
+  ansicht().innerHTML = kopfHTML() + `
+    <div class="buehne">
+      <div class="buehne-innen">
+        ${figurHTML(auswahl, { interaktiv: true, animation, leereReihen })}
+      </div>
+      <p class="wisch-hinweis${hinweisWeg ? ' weg' : ''}" aria-hidden="true">${TEXTE.wischHinweis}</p>
+    </div>
+    <div class="aktionen">
+      <button type="button" class="knopf zweit" data-aktion="zufall">${TEXTE.zufall}</button>
+      <button type="button" class="knopf haupt" data-aktion="speichern">${TEXTE.speichern}</button>
+    </div>`;
+  animation = {};
+}
+
+function blaettern(reiheId, richtung) {
+  const l = liste(reiheMitId(reiheId));
+  if (l.length < 2) return;
+  const i = l.findIndex((t) => t.id === auswahl[reiheId]);
+  auswahl[reiheId] = l[(i + richtung + l.length) % l.length].id;
+  animation[reiheId] = richtung > 0 ? 'rechts' : 'links';
+  zeichnen();
+}
+
+function zufall() {
+  for (const r of REIHEN) {
+    const l = liste(r).filter((t) => t.id !== auswahl[r.id]);
+    if (!l.length) continue;
+    auswahl[r.id] = l[Math.floor(Math.random() * l.length)].id;
+    animation[r.id] = 'rechts';
+  }
+  zeichnen();
+}
+
+async function speichern() {
+  const kleid = istKleid(teilMitId(auswahl.oben));
+  const o = { oben: auswahl.oben, hose: kleid ? null : auswahl.hose, schuhe: auswahl.schuhe };
+  if (!o.oben && !o.hose && !o.schuhe) return;
+  if (zustand.outfits.some((x) => x.oben === o.oben && x.hose === o.hose && x.schuhe === o.schuhe)) {
+    toast(TEXTE.schonGespeichert);
+    return;
+  }
+  const neu = { id: neueId(), ...o, datum: Date.now() };
+  zustand.outfits.push(neu);
+  app.neuZeichnen();
+  ansicht().querySelector('[data-aktion="speichern"]')?.classList.add('puls');
+  toast(TEXTE.outfitGespeichert, { aktion: TEXTE.ansehen, beiAktion: () => app.zeigeSchrank('outfits') });
+  await speicher.speichere('outfits', neu);
+}
+
+function auswahlOeffnen(reiheId) {
+  const reihe = reiheMitId(reiheId);
+  const l = liste(reihe);
+  blattOeffnen(reihe.titel, `
+    <div class="raster raster-3">
+      ${l.map((t) => `
+        <button type="button" class="karte ${t.id === auswahl[reiheId] ? 'gewaehlt' : ''}" data-id="${t.id}" aria-pressed="${t.id === auswahl[reiheId]}">
+          <span class="karte-bild"><img src="${t.bild}" alt=""></span>
+        </button>`).join('')}
+      <button type="button" class="karte karte-neu" data-neu>
+        <span class="plus">+</span><span>${TEXTE.neuesTeil}</span>
+      </button>
+    </div>`,
+  (e) => {
+    const k = e.target.closest('[data-id],[data-neu]');
+    if (!k) return;
+    blattSchliessen();
+    if (k.dataset.id) {
+      if (k.dataset.id !== auswahl[reiheId]) animation[reiheId] = 'rechts';
+      auswahl[reiheId] = k.dataset.id;
+      zeichnen();
+    } else {
+      app.hinzufuegen({ kategorie: reihe.kategorien[0] });
+    }
+  });
+}
+
+function einstellungenOeffnen() {
+  blattOeffnen(TEXTE.einstellungen, `
+    <p class="blatt-text">${TEXTE.einstellungenText}</p>
+    <button type="button" class="knopf zweit breit" data-zuruecksetzen>${TEXTE.zuruecksetzen}</button>`,
+  async (e) => {
+    const k = e.target.closest('[data-zuruecksetzen]');
+    if (!k) return;
+    if (!k.classList.contains('warnung')) {
+      k.classList.add('warnung');
+      k.textContent = TEXTE.zuruecksetzenSicher;
+      return;
+    }
+    k.disabled = true;
+    k.textContent = TEXTE.einraeumen;
+    await app.beispielLaden();
+    blattSchliessen();
+    toast(TEXTE.zurueckgesetzt);
+  });
+}
+
+// ---------- von außen aufrufbar ----------
+
+export function anziehen(teil) {
+  const reihe = REIHEN.find((r) => r.kategorien.includes(teil.kategorie));
+  if (!reihe) return;
+  auswahl[reihe.id] = teil.id;
+  animation[reihe.id] = 'rechts';
+}
+
+export function outfitLaden(o) {
+  for (const r of REIHEN) {
+    if (o[r.id]) { auswahl[r.id] = o[r.id]; animation[r.id] = 'rechts'; }
+  }
+}
+
+export function zuruecksetzen() {
+  auswahl.oben = auswahl.hose = auswahl.schuhe = null;
+}
+
+// ---------- Bedienung ----------
+
+export function start() {
+  const el = ansicht();
+
+  el.addEventListener('click', (e) => {
+    if (gewischt) return;
+    const k = e.target.closest('[data-aktion]');
+    if (!k || k.disabled) return;
+    const reihe = k.dataset.reihe;
+    switch (k.dataset.aktion) {
+      case 'auswahl': return auswahlOeffnen(reihe);
+      case 'leere-zone': return app.hinzufuegen({ kategorie: reiheMitId(reihe).kategorien[0] });
+      case 'leer-hinzufuegen': return app.hinzufuegen();
+      case 'zufall': return zufall();
+      case 'speichern': return speichern();
+      case 'einstellungen': return einstellungenOeffnen();
+    }
+  });
+
+  // Hinweis verschwindet beim ersten Tippen/Wischen irgendwo, spätestens nach 6 Sekunden
+  document.addEventListener('pointerdown', hinweisAusblenden, { once: true });
+  setTimeout(hinweisAusblenden, 6000);
+
+  // Wischen (Finger oder Maus) auf der ganzen Bühne: die Höhe, auf der man wischt, bestimmt die Reihe
+  let startPunkt = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.buehne')) return;
+    const figur = el.querySelector('.figur');
+    if (!figur) return;
+    const rect = figur.getBoundingClientRect();
+    startPunkt = { x: e.clientX, y: e.clientY, prozent: ((e.clientY - rect.top) / rect.height) * 100 };
+  });
+  el.addEventListener('pointerup', (e) => {
+    if (!startPunkt) return;
+    const dx = e.clientX - startPunkt.x;
+    const dy = e.clientY - startPunkt.y;
+    const prozent = startPunkt.prozent;
+    startPunkt = null;
+    if (Math.abs(dx) < 30 || Math.abs(dx) < Math.abs(dy)) return;
+
+    let reihe = REIHEN.reduce((beste, r) =>
+      Math.abs(r.pfeil - prozent) < Math.abs(beste.pfeil - prozent) ? r : beste);
+    if (reihe.id === 'hose' && istKleid(teilMitId(auswahl.oben))) reihe = REIHEN[0];
+    blaettern(reihe.id, dx < 0 ? 1 : -1);
+    gewischt = true;
+    setTimeout(() => { gewischt = false; }, 80);
+  });
+  el.addEventListener('pointercancel', () => { startPunkt = null; });
+}
