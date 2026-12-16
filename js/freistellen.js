@@ -5,7 +5,7 @@ import { erkennen, freistellMaske, artErkennen } from './ki.js';
 import { ladeBild, zuschneiden } from './bild.js';
 import { feinschnitt, abstimmen, formErkennen, farbeErkennen } from './schnitt.js';
 import { protokoll } from './hinzufuegen.js';
-import { produktfoto } from './produktfoto.js';
+import { produktfoto, formIdealisieren } from './produktfoto.js';
 
 const MAX_GROESSE = 900;
 const KATEGORIE_VON = { rock: 'hosen', hose: 'hosen', oberteil: 'oberteile', kleid: 'kleider', jacke: 'jacken', schuhe: 'schuhe', accessoire: 'accessoires' };
@@ -104,6 +104,10 @@ export async function freistellen(quelle, { glaetten = true } = {}) {
     form = art === 'rock' || art === 'hose' ? art : null;
   } catch (e) {
     console.warn('Bild-KI nicht verfügbar, nehme Kleidungs-KI', e);
+  }
+  // Form idealisieren (gerade, symmetrisch, glatte Seiten) – nur bei flach gelegten Kleidungsstücken
+  if (glaetten && !getragen && ['oberteile', 'hosen', 'kleider', 'jacken'].includes(kategorie)) {
+    try { formIdealisieren(fertig); } catch (e) { console.warn('Form idealisieren übersprungen', e); }
   }
   return { bild: fertig.toDataURL('image/png'), kategorie, form, farbe: farbeErkennen(daten), getragen };
 }

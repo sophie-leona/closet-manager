@@ -792,7 +792,17 @@ function kantenMessen(e) {
     else { for (let py = 0; py < BH; py++) if (data[(py * BW + px) * 4 + 3] > 128) { wert = py / A; break; } }
     spalten.push(wert);
   }
-  return e.name === 'rumpf' ? { saum: spalten } : { bund: Math.min(...spalten.filter((v) => v !== null)), bundLinie: spalten };
+  if (e.name === 'rumpf') return { saum: spalten };
+  // Hose: zusätzlich je Zeile (Abstand 2) die äußeren Kanten, für einen weichen Übergang unter dem Oberteil
+  const kanten = [];
+  for (let y = 0; y <= RIG.hoehe; y += 2) {
+    const py = Math.min(BH - 1, Math.round(y * A));
+    let l = null, r = null;
+    for (let px = 0; px < BW; px++) if (data[(py * BW + px) * 4 + 3] > 128) { l = px / A; break; }
+    for (let px = BW - 1; px >= 0; px--) if (data[(py * BW + px) * 4 + 3] > 128) { r = px / A; break; }
+    kanten.push(l === null ? null : [l, r]);
+  }
+  return { bund: Math.min(...spalten.filter((v) => v !== null)), bundLinie: spalten, kanten };
 }
 
 // Schon fertige Ebenen (ohne zu warten) oder null

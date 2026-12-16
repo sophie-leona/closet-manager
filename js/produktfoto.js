@@ -11,7 +11,8 @@
 // Nur die Helligkeit wird verändert, nie der Farbton.
 
 const ST = {
-  knitterWeg: 0.85,    // so viel der feinen Knitterlinien verschwindet
+  knitterWeg: 0.9,     // so viel der feinen Knitterlinien verschwindet
+  knitterEps: 0.03,    // Knitter-Schwelle: schwächere Hell-Dunkel-Linien werden geglättet (log², ~17 %)
   faltenWeg: 0.85,     // so viel der Falten verschwindet
   lichtWeg: 0.6,       // so viel der großen Schatten verschwindet
   verlaufWeg: 0.8,     // so viel vom Licht-Verlauf über das ganze Teil verschwindet
@@ -61,18 +62,32 @@ export function produktfoto(p, W, H, hinten) {
   const schutz = new Float32Array(N);
   for (let i = 0; i < N; i++) schutz[i] = Math.min(1, Math.max(roh[i], breit[i] * 3));
 
-  // Knitter (feine, scharfe Linien): Die Webstruktur ist überall gleich stark, Knitter sind „zu viel“.
-  // Wo die Feinstruktur stärker als üblich ist, wird sie auf das übliche Maß gebracht.
-  const knitter = new Float32Array(N);
-  for (let i = 0; i < N; i++) knitter[i] = Math.abs(f0[i] - feinL[i]);
-  const Ek = weichzeichnen(knitter, m, W, H, r1 * 1.5);
-  const medK = median(Ek, m);
-
   // Glatter Stoff ohne Print bestimmt, wie hell „der Stoff an sich“ hier ist
   const w = new Float32Array(N);
   for (let i = 0; i < N; i++) w[i] = m[i] * (1 - schutz[i]) + 1e-3 * m[i];
-  const grobL = weichzeichnen(feinL, w, W, H, r2);
-  const basisL = weichzeichnen(feinL, w, W, H, r3);
+  // ohne Print weichzeichnen: sonst „blutet“ die Druckfarbe in den Stoff daneben (heller Schein)
+  const feinW = weichzeichnen(L, w, W, H, r1);
+  // Knitter: kantenerhaltendes Weichzeichnen (wie Haut-Retusche). Schwache Hell-Dunkel-Linien
+  // (Knitter) werden glatt, starke Kanten (Print, Nähte) bleiben. Danach kommt die allerfeinste
+  // Stoffstruktur (Korn, Rippen) wieder drauf, damit der Stoff nicht nach Plastik aussieht.
+  const rk = Math.max(2.5, gr * 0.012);
+  const mL = weichzeichnen(L, w, W, H, rk);
+  const L2 = new Float32Array(N);
+  for (let i = 0; i < N; i++) L2[i] = L[i] * L[i];
+  const mL2 = weichzeichnen(L2, w, W, H, rk);
+  const ga = new Float32Array(N), gb = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const v = Math.max(0, mL2[i] - mL[i] * mL[i]);
+    ga[i] = v / (v + ST.knitterEps);
+    gb[i] = mL[i] - ga[i] * mL[i];
+  }
+  const ma = weichzeichnen(ga, w, W, H, rk), mb = weichzeichnen(gb, w, W, H, rk);
+  const korn = weichzeichnen(L, m, W, H, 1.1);
+  const ohneKnitter = new Float32Array(N);
+  for (let i = 0; i < N; i++) ohneKnitter[i] = ma[i] * L[i] + mb[i] + (L[i] - korn[i]) * 0.9 - (L[i] - korn[i]) * ma[i] * 0.9;
+
+  const grobL = weichzeichnen(feinW, w, W, H, r2);
+  const basisL = weichzeichnen(feinW, w, W, H, r3);
   let summe = 0, gew = 0;
   for (let i = 0; i < N; i++) { summe += basisL[i] * w[i]; gew += w[i]; }
   const mittel = summe / gew;
@@ -88,14 +103,11 @@ export function produktfoto(p, W, H, hinten) {
   for (let i = 0; i < N; i++) {
     if (m[i] === 0) continue;
     const frei = 1 - schutz[i];
-    const kn = f0[i] - feinL[i];
-    const ziel = Math.min(1, medK * 1.3 / (Ek[i] + 1e-6));
-    const kk = ST.knitterWeg * frei * (1 - ziel);
-    const falten = feinL[i] - grobL[i], licht = grobL[i] - basisL[i], verlauf = basisL[i] - mittel;
+    const falten = feinW[i] - grobL[i], licht = grobL[i] - basisL[i], verlauf = basisL[i] - mittel;
     // Je tiefer der Hell-Dunkel-Sprung, desto eher Print: dann weniger glätten
     const kf = ST.faltenWeg * frei * Math.exp(-((falten / tiefe) ** 2));
     const kl = ST.lichtWeg * frei * Math.exp(-((licht / (tiefe * 1.5)) ** 2));
-    let d = -(kn * kk + falten * kf + licht * kl + verlauf * ST.verlaufWeg);
+    let d = (ohneKnitter[i] - L[i]) * ST.knitterWeg * frei - (falten * kf + licht * kl + verlauf * ST.verlaufWeg);
     const y = ((i / W) | 0) - oben;
     d += ST.oberlicht * (0.5 - y / hoehe) * 2;
     d -= ST.randSchatten * (1 - glatt(0.5, 0.98, randNah[i]));
@@ -111,7 +123,7 @@ export function produktfoto(p, W, H, hinten) {
   }
   const neutral = weissUndGrau(p, m, N, schutz, !!(weiss && weiss.fr));
   leuchten(p, m, N, !neutral || !!neutral.farbig);
-  return { weiss, neutral, schutzAnteil: +mittelWert(schutz, m).toFixed(2) };
+  return { weiss, neutral, schutzAnteil: +mittelWert(schutz, m).toFixed(2), gr: Math.round(gr) };
 }
 
 // Hintergrund als Farbkarte: Boden, Bett, Papier sind meist farblos (weiß/grau).
@@ -261,4 +273,82 @@ export async function teilVerschoenern(bildUrl) {
   produktfoto(d.data, c.width, c.height, null);
   ctx.putImageData(d, 0, 0);
   return c.toDataURL('image/png');
+}
+
+// ---- Form idealisieren ----
+// Flach fotografierte Teile liegen nie perfekt: schief, Seiten gewellt, links breiter als rechts.
+// Hier wird jede Bildzeile sanft verschoben/gestreckt, sodass
+//   - die Mittelachse gerade ist,
+//   - linke und rechte Seite (fast) gleich weit von der Mitte sind,
+//   - die Seitenkanten von oben nach unten glatt verlaufen (keine Knitter-Dellen im Umriss).
+// Prints werden nur mitbewegt, nie neu gemalt. Jede Zeile wird höchstens ±12 % gestreckt.
+export function formIdealisieren(c, { symmetrie = 0.75 } = {}) {
+  const W = c.width, H = c.height;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const quelle = ctx.getImageData(0, 0, W, H);
+  const p = quelle.data;
+  const L = new Float32Array(H).fill(NaN), R = new Float32Array(H).fill(NaN);
+  let y0 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) {
+    let l = -1, r = -1;
+    for (let x = 0; x < W; x++) if (p[(y * W + x) * 4 + 3] > 128) { l = x; break; }
+    if (l < 0) continue;
+    for (let x = W - 1; x >= 0; x--) if (p[(y * W + x) * 4 + 3] > 128) { r = x; break; }
+    L[y] = l; R[y] = r;
+    if (y0 < 0) y0 = y;
+    y1 = y;
+  }
+  const hoehe = y1 - y0;
+  if (y0 < 0 || hoehe < 40) return null;
+
+  // Gerade Mittelachse: Ausgleichsgerade durch die Zeilenmitten
+  let sy = 0, sc = 0, syy = 0, syc = 0, n = 0;
+  for (let y = y0; y <= y1; y++) if (!isNaN(L[y])) { const cm = (L[y] + R[y]) / 2; sy += y; sc += cm; syy += y * y; syc += y * cm; n++; }
+  const steig = (n * syc - sy * sc) / (n * syy - sy * sy || 1);
+  const achse = (y) => (sc - steig * sy) / n + steig * y;
+
+  // Halbe Breiten je Seite, angeglichen und entlang der Höhe geglättet
+  const ziel = new Float32Array(H).fill(NaN), hl = new Float32Array(H), hr = new Float32Array(H);
+  for (let y = y0; y <= y1; y++) {
+    if (isNaN(L[y])) continue;
+    hl[y] = achse(y) - L[y]; hr[y] = R[y] - achse(y);
+    ziel[y] = (hl[y] + hr[y]) / 2;
+  }
+  const fenster = Math.max(2, Math.round(hoehe * 0.025));
+  const glatt = new Float32Array(H).fill(NaN);
+  for (let y = y0; y <= y1; y++) {
+    if (isNaN(ziel[y])) continue;
+    let s = 0, k = 0;
+    for (let d = -fenster; d <= fenster; d++) { const v = ziel[y + d]; if (v === v && y + d >= y0 && y + d <= y1) { s += v; k++; } }
+    glatt[y] = s / k;
+  }
+  // Ganz oben/unten (Schulter, Saum) nicht glätten: dort ändert sich die Breite absichtlich schnell
+  const neu = new Uint8ClampedArray(p.length);
+  for (let y = 0; y < H; y++) {
+    const zeile = y * W * 4;
+    if (isNaN(L[y])) { neu.set(p.subarray(zeile, zeile + W * 4), zeile); continue; }
+    const rand = Math.min(y - y0, y1 - y) / (hoehe * 0.04);
+    const g = Math.min(1, rand);
+    const a = achse(y);
+    const zielL = (glatt[y] * symmetrie + hl[y] * (1 - symmetrie)) * g + hl[y] * (1 - g);
+    const zielR = (glatt[y] * symmetrie + hr[y] * (1 - symmetrie)) * g + hr[y] * (1 - g);
+    const sL = Math.max(0.88, Math.min(1.12, zielL / (hl[y] || 1)));
+    const sR = Math.max(0.88, Math.min(1.12, zielR / (hr[y] || 1)));
+    for (let x = 0; x < W; x++) {
+      // rückwärts: woher kommt der Pixel an Stelle x? (Achse bleibt, nur die Seiten werden angeglichen)
+      const d = x - a;
+      const xs = a + (d < 0 ? d / sL : d / sR);
+      const x0 = Math.floor(xs), t = xs - x0;
+      const o = zeile + x * 4;
+      if (x0 < 0 || x0 + 1 >= W) { neu[o + 3] = 0; continue; }
+      const i0 = zeile + x0 * 4, i1 = i0 + 4;
+      // mit Deckkraft gewichtet mischen, sonst färbt der (unsichtbare) Untergrund die Kante
+      const a0 = p[i0 + 3] * (1 - t), a1 = p[i1 + 3] * t, as = a0 + a1;
+      neu[o + 3] = as;
+      if (as > 0) for (let k = 0; k < 3; k++) neu[o + k] = (p[i0 + k] * a0 + p[i1 + k] * a1) / as;
+    }
+  }
+  quelle.data.set(neu);
+  ctx.putImageData(quelle, 0, 0);
+  return { steig: +steig.toFixed(3) };
 }

@@ -97,10 +97,33 @@ function zusammenspiel(auswahl, kleid) {
     return { z, clip: { [rumpf.url]: `clip-path:polygon(${poly});` } };
   }
   // Saumlinie: wo das Oberteil keine Spalte hat (neben dem Körper), gilt der äußerste Saumwert
-  if (!rumpf.saum.some((v) => v !== null)) return leer;
-  const s = auffuellen(rumpf.saum);
-  const punkte = s.map((y, i) => `${pz(i * 2, B)} ${pz(y - 1.5, H)}`);
-  return { z: {}, clip: { [unten.url]: `clip-path:polygon(${punkte.join(',')},100% 100%,0 100%);` } };
+  // Unter dem Saum: Die Hose darf nicht schlagartig breiter sein als das Oberteil (das sähe eingeschnitten aus).
+  // Ihre Kante wächst weich vom Saum-Eck zur eigenen Hüftbreite (wie Stoff, der über die Hüfte fällt).
+  const roh = rumpf.saum;
+  const erste = roh.findIndex((v) => v !== null), letzte = roh.length - 1 - [...roh].reverse().findIndex((v) => v !== null);
+  if (erste < 0) return leer;
+  const s = auffuellen(roh);
+  const oL = erste * 2, oR = letzte * 2, yL = s[erste], yR = s[letzte];
+  const UEBERGANG = 16;                                   // Puppen-Einheiten bis zur vollen Hüftbreite
+  const kante = (y) => unten.kanten?.[Math.max(0, Math.min(250, Math.round(y / 2)))] || null;
+  const weich = (t) => t * t * (3 - 2 * t);
+  const links = [], rechts = [];
+  for (let d = 0; d <= UEBERGANG; d += 2) {
+    const t = weich(d / UEBERGANG);
+    const kl = kante(yL + d), kr = kante(yR + d);
+    // nach außen höchstens bis zur Hosenkante, nie über sie hinaus
+    links.push([kl ? Math.min(oL, kl[0]) + Math.max(0, oL - kl[0]) * (1 - t) : oL, yL + d]);
+    rechts.push([kr ? Math.max(oR, kr[1]) - (Math.max(0, kr[1] - oR)) * (1 - t) : oR, yR + d]);
+  }
+  const P = (x, y) => `${pz(x, B)} ${pz(y, H)}`;
+  const saumPunkte = [];
+  for (let i = erste; i <= letzte; i++) saumPunkte.push(P(i * 2, s[i] - 1.5));
+  const poly = [
+    ...saumPunkte,
+    ...rechts.map(([x, y]) => P(x + 0.5, y)), P(B, yR + UEBERGANG), `100% 100%`, `0 100%`, P(0, yL + UEBERGANG),
+    ...links.reverse().map(([x, y]) => P(x - 0.5, y)),
+  ];
+  return { z: {}, clip: { [unten.url]: `clip-path:polygon(${poly.join(',')});` } };
 }
 
 // Lücken in einer Spalten-Linie füllen: außen mit dem äußersten Wert, innen mit dem Nachbarn
