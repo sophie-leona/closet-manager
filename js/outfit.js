@@ -57,11 +57,25 @@ export function zeichnen() {
       </div>
       <p class="wisch-hinweis${hinweisWeg ? ' weg' : ''}" aria-hidden="true">${TEXTE.wischHinweis}</p>
     </div>
-    <div class="aktionen">
-      <button type="button" class="knopf zweit" data-aktion="zufall">${TEXTE.zufall}</button>
-      <button type="button" class="knopf haupt" data-aktion="speichern">${TEXTE.speichern}</button>
+    <div class="aktionen-rund">
+      <button type="button" class="knopf-rund${istGespeichert() ? ' an' : ''}" data-aktion="speichern" aria-label="${TEXTE.speichern}" title="${TEXTE.speichern}">${HERZ}</button>
+      <button type="button" class="knopf-rund" data-aktion="zufall" aria-label="${TEXTE.zufall}" title="${TEXTE.zufall}">${SHUFFLE}</button>
     </div>`;
   animation = {};
+}
+
+// Symbole für die runden Knöpfe (Herz = Speichern, gekreuzte Pfeile = Zufall)
+const HERZ = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`;
+const SHUFFLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>`;
+
+// Ist das gerade angezeigte Outfit schon gespeichert? (dann ist das Herz gefüllt)
+function aktuellesOutfit() {
+  const kleid = istKleid(teilMitId(auswahl.oben));
+  return { oben: auswahl.oben, hose: kleid ? null : auswahl.hose, schuhe: auswahl.schuhe };
+}
+function istGespeichert() {
+  const o = aktuellesOutfit();
+  return zustand.outfits.some((x) => x.oben === o.oben && x.hose === o.hose && x.schuhe === o.schuhe);
 }
 
 function blaettern(reiheId, richtung) {
@@ -84,8 +98,7 @@ function zufall() {
 }
 
 async function speichern() {
-  const kleid = istKleid(teilMitId(auswahl.oben));
-  const o = { oben: auswahl.oben, hose: kleid ? null : auswahl.hose, schuhe: auswahl.schuhe };
+  const o = aktuellesOutfit();
   if (!o.oben && !o.hose && !o.schuhe) return;
   if (zustand.outfits.some((x) => x.oben === o.oben && x.hose === o.hose && x.schuhe === o.schuhe)) {
     toast(TEXTE.schonGespeichert);
