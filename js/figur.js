@@ -93,7 +93,11 @@ function zusammenspiel(auswahl, kleid) {
     const punkte = [];
     for (let i = letzte; i >= erste; i--) punkte.push(`${pz(i * 2, B)} ${pz(b[i] + (drunter ? 4 : 0.5), H)}`);
     const z = drunter ? { [rumpf.url]: 2, [unten.url]: 3 } : {};
-    const poly = `0 0,100% 0,100% 100%,${pz(letzte * 2, B)} 100%,${punkte.join(',')},${pz(erste * 2, B)} 100%,0 100%`;
+    // Eigener Rumpf (Ärmel sind eine eigene Ebene): unter dem Bund komplett weg, über die ganze Breite.
+    // Fertige Bilder mit Ärmeln: nur im Bereich des Bunds, damit Ärmel neben der Hüfte bleiben.
+    const poly = drunter
+      ? `0 0,100% 0,100% ${pz(b[letzte] + 4, H)},${punkte.join(',')},0 ${pz(b[erste] + 4, H)}`
+      : `0 0,100% 0,100% 100%,${pz(letzte * 2, B)} 100%,${punkte.join(',')},${pz(erste * 2, B)} 100%,0 100%`;
     return { z, clip: { [rumpf.url]: `clip-path:polygon(${poly});` } };
   }
   // Saumlinie: wo das Oberteil keine Spalte hat (neben dem Körper), gilt der äußerste Saumwert

@@ -727,6 +727,131 @@ function schuheAnziehen(q, opt, anp) {
   return [{ name: 'schuhe', c, z: EBENE.schuhe }];
 }
 
+// ---------------- Passform-Regelwerk ----------------
+// Damit nie komische Kanten, Dellen oder Einschnitte entstehen, gilt für JEDES angezogene Teil dieselbe Maßtabelle.
+// Ankerlinien der Puppe (y in Puppen-Einheiten) und erlaubte Zugabe je Seite über die Körperkante hinaus.
+// Nach dem Anziehen wird jede Zeile gemessen, in den erlaubten Bereich geschoben und die Seitenkanten
+// werden von oben nach unten geglättet. Das Bild wird dafür nur zeilenweise sanft gestreckt (Print bleibt).
+const ANKER = (() => {
+  const breite = (y) => { const k = koerper(y); return k ? k[1] - k[0] : 0; };
+  let taille = 170, tB = 1e9, huefte = 250, hB = 0;
+  for (let y = 150; y <= 230; y += 2) if (breite(y) > 0 && breite(y) < tB) { tB = breite(y); taille = y; }
+  for (let y = taille; y <= RIG.schrittY; y += 2) if (breite(y) > hB) { hB = breite(y); huefte = y; }
+  return { achsel: PUPPE_ACHSEL_Y(), taille, huefte, schritt: RIG.schrittY };
+})();
+function PUPPE_ACHSEL_Y() { for (let y = 104; y < 200; y += 2) if (rigZeile(y).a.length >= 2) return y; return 128; }
+
+// Zugabe [min, max] je Seite (Puppen-Einheiten)
+//   oben: Oberteile/Jacken/Kleider (Rumpf ohne Ärmel), hose: Hosen und Röcke
+export const MASSE = {
+  oben: [
+    { y: 'achsel', min: 0.5, max: 10 },
+    { y: 'taille', min: 4, max: 14 },      // ab der Taille deckt ein Oberteil jeden Hosenbund ab (Bund max 3.5)
+    { y: 'huefte', min: 4, max: 16 },
+    { y: 'unten', min: 4, max: 22 },       // Kleider/lange Teile dürfen unten ausstellen
+  ],
+  hose: [
+    { y: 'bund', min: 0, max: 3.5 },       // Bund sitzt an der Taille an
+    { y: 'huefte', min: 0.5, max: 10 },
+    { y: 'schritt', min: 0.5, max: 12 },
+  ],
+};
+
+function zugabe(tabelle, y, ankerY) {
+  const pkt = tabelle.map((t) => ({ ...t, yy: ankerY[t.y] })).filter((t) => t.yy != null).sort((a, b) => a.yy - b.yy);
+  if (y <= pkt[0].yy) return pkt[0];
+  for (let i = 1; i < pkt.length; i++) {
+    if (y <= pkt[i].yy) {
+      const t = (y - pkt[i - 1].yy) / Math.max(1, pkt[i].yy - pkt[i - 1].yy);
+      return { min: pkt[i - 1].min + (pkt[i].min - pkt[i - 1].min) * t, max: pkt[i - 1].max + (pkt[i].max - pkt[i - 1].max) * t };
+    }
+  }
+  return pkt[pkt.length - 1];
+}
+
+// art: 'oben' oder 'hose'. Gibt zurück, wie stark korrigiert wurde (für Tests).
+function passformPruefen(c, art) {
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const bild = ctx.getImageData(0, 0, BW, BH);
+  const p = bild.data;
+  const L = new Float32Array(BH).fill(NaN), R = new Float32Array(BH).fill(NaN);
+  let erste = -1, letzte = -1;
+  for (let py = 0; py < BH; py++) {
+    const o = py * BW * 4;
+    let l = -1, r = -1;
+    for (let x = 0; x < BW; x++) if (p[o + x * 4 + 3] > 100) { l = x; break; }
+    if (l < 0) continue;
+    for (let x = BW - 1; x >= 0; x--) if (p[o + x * 4 + 3] > 100) { r = x; break; }
+    L[py] = l; R[py] = r;
+    if (erste < 0) erste = py;
+    letzte = py;
+  }
+  if (erste < 0) return null;
+  const ankerY = { ...ANKER, bund: erste / A, unten: letzte / A };
+  const tabelle = MASSE[art];
+  // Bereich, in dem die Regeln gelten: Oberteil ab der Achsel (darüber Träger/Schultern), Hose bis zum Schritt (darunter Beine)
+  const von = art === 'oben' ? Math.max(erste, Math.round((ANKER.achsel + 4) * A)) : erste;
+  const bis = art === 'oben' ? letzte : Math.min(letzte, Math.round((ANKER.schritt + 2) * A));
+  const nL = Float32Array.from(L), nR = Float32Array.from(R);
+  const aktiv = new Uint8Array(BH);
+  for (let py = von; py <= bis; py++) {
+    if (isNaN(L[py])) continue;
+    const k = koerper(py / A);
+    if (!k) continue;
+    const z = zugabe(tabelle, py / A, ankerY);
+    const kb = (k[1] - k[0]) * A, breit = R[py] - L[py];
+    if (breit < kb * 0.25) continue;                       // Randzeile (Saumkante, Bundrundung): nicht anfassen
+    aktiv[py] = 1;
+    const weiten = breit > kb * 0.75;                      // nur fast körperbreite Zeilen dürfen breiter werden
+    nL[py] = Math.min(L[py], (k[0] - z.min) * A);
+    nR[py] = Math.max(R[py], (k[1] + z.min) * A);
+    if (!weiten) { nL[py] = L[py]; nR[py] = R[py]; }
+    nL[py] = Math.max(nL[py], (k[0] - z.max) * A);
+    nR[py] = Math.min(nR[py], (k[1] + z.max) * A);
+  }
+  // Seitenkanten glätten (keine Dellen/Sprünge); an Anfang und Ende des Bereichs weich auslaufen
+  const fenster = Math.round(5 * A);
+  const glatt = (arr) => {
+    const out = Float32Array.from(arr);
+    for (let py = von; py <= bis; py++) {
+      if (!aktiv[py]) continue;
+      let s = 0, n = 0;
+      for (let d = -fenster; d <= fenster; d++) { if (py + d >= von && py + d <= bis && aktiv[py + d]) { s += arr[py + d]; n++; } }
+      const rand = Math.min(py - von, bis - py) / fenster;
+      out[py] = arr[py] + (s / n - arr[py]) * Math.min(1, rand);
+    }
+    return out;
+  };
+  const gL = glatt(nL), gR = glatt(nR);
+  let maxKorr = 0;
+  const zeile = new Uint8ClampedArray(BW * 4);
+  for (let py = von; py <= bis; py++) {
+    if (!aktiv[py]) continue;
+    const l0 = L[py], r0 = R[py], l1 = gL[py], r1 = gR[py];
+    const korr = Math.max(Math.abs(l1 - l0), Math.abs(r1 - r0));
+    maxKorr = Math.max(maxKorr, korr);
+    if (korr < 0.3) continue;
+    const cx = (l0 + r0) / 2, o = py * BW * 4;
+    zeile.fill(0);
+    for (let x = 0; x < BW; x++) {
+      // rückwärts abbilden: neue Kante l1/r1 ← alte Kante l0/r0, Mitte bleibt
+      const xs = x < cx ? cx - ((cx - x) * (cx - l0)) / Math.max(1, cx - l1) : cx + ((x - cx) * (r0 - cx)) / Math.max(1, r1 - cx);
+      const x0 = Math.floor(xs), t = xs - x0;
+      if (x0 < 0 || x0 + 1 >= BW) continue;
+      const i0 = o + x0 * 4, i1 = i0 + 4;
+      const a0 = p[i0 + 3] * (1 - t), a1 = p[i1 + 3] * t, as = a0 + a1;
+      if (as <= 0) continue;
+      zeile[x * 4] = (p[i0] * a0 + p[i1] * a1) / as;
+      zeile[x * 4 + 1] = (p[i0 + 1] * a0 + p[i1 + 1] * a1) / as;
+      zeile[x * 4 + 2] = (p[i0 + 2] * a0 + p[i1 + 2] * a1) / as;
+      zeile[x * 4 + 3] = as;
+    }
+    p.set(zeile, o);
+  }
+  ctx.putImageData(bild, 0, 0);
+  return { maxKorr: +(maxKorr / A).toFixed(1) };
+}
+
 // ---------------- von außen ----------------
 
 const cache = new Map();
@@ -747,6 +872,12 @@ export function ebenenFuer(teil) {
           try {
             const bild = new Image(); bild.src = teil.ki; await bild.decode();
             const c = leinwand(); c.getContext('2d').drawImage(bild, 0, 0, BW, BH);
+            if (art === 'hose') {
+              // auch fertige Hosen-Bilder durchs Passform-Regelwerk
+              fertig[0].pruefung = passformPruefen(c, 'hose');
+              const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+              fertig[0].url = URL.createObjectURL(blob);
+            }
             Object.assign(fertig[0], kantenMessen({ name: art === 'hose' ? 'hose' : 'rumpf', c }));
           } catch {}
         }
@@ -767,9 +898,13 @@ export function ebenenFuer(teil) {
       const ebenen = art === 'hose' ? hoseAnziehen(q, opt, anp)
         : art === 'schuhe' ? schuheAnziehen(q, opt, anp)
         : oberteilAnziehen(q, opt, anp);
+      // Passform-Regelwerk: jedes Teil in die erlaubten Maße bringen
+      for (const e of ebenen) {
+        if (e.name === 'rumpf' || e.name === 'hose') e.pruefung = passformPruefen(e.c, e.name === 'hose' ? 'hose' : 'oben');
+      }
       return Promise.all(ebenen.map(async (e) => {
         const blob = await new Promise((ok) => e.c.toBlob(ok, 'image/png'));
-        return { name: e.name, z: e.z, url: URL.createObjectURL(blob), ...kantenMessen(e) };
+        return { name: e.name, z: e.z, url: URL.createObjectURL(blob), pruefung: e.pruefung, ...kantenMessen(e) };
       }));
     })();
     versprechen.fertig = null;
