@@ -9,7 +9,7 @@ import { hochladen, rufen, ergebnisLaden } from './hf.js';
 import { printZurueck } from './fotolook.js';
 import { erkennen } from './ki.js';
 
-const RAUM = 'https://fashn-ai-fashn-vton-1-5.hf.space';
+export const RAUM = 'https://fashn-ai-fashn-vton-1-5.hf.space';
 // Bühne für die KI: 2:3-Hochformat, die Puppe mittig. Das Ergebnis wird später wieder auf die Puppe zugeschnitten.
 const BW = 768, BH = 1152, PH = 1120, PW = PH * (PUPPE.breite / PUPPE.hoehe), PX = (BW - PW) / 2, PY = (BH - PH) / 2;
 
@@ -28,7 +28,7 @@ async function puppe() {
 }
 
 // Kleidungsstück freigestellt auf Weiß (so erwartet es die KI bei „flat-lay")
-async function kleidBlob(teil) {
+export async function kleidBlob(teil) {
   const b = await bildLaden(teil.bild);
   const f = Math.min(1, 1024 / Math.max(b.naturalWidth, b.naturalHeight));
   const W = Math.round(b.naturalWidth * f), H = Math.round(b.naturalHeight * f), rand = Math.round(Math.max(W, H) * 0.06);

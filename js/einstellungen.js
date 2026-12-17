@@ -75,6 +75,13 @@ export const REIHEN = [
   },
 ];
 
+// Mit eigenem Foto (avatar.js): Tippflächen und Platzhalter je Reihe, in % des Fotos (Ganzkörper, 2:3)
+export const AVATAR_ZONEN = {
+  oben:   { oben: 13, links: 18, breite: 64, hoehe: 33 },
+  hose:   { oben: 44, links: 20, breite: 60, hoehe: 44 },
+  schuhe: { oben: 88, links: 22, breite: 56, hoehe: 12 },
+};
+
 // Wo ein Kleid an der Puppe liegt (ersetzt Oberteil + Hose)
 export const KLEID_ZONE = { oben: 15, links: 10, breite: 80, hoehe: 64, ausrichtung: 'top' };
 

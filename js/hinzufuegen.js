@@ -3,6 +3,7 @@ import { zustand, app, teilMitId, neueId, farbeMitId } from './zustand.js';
 import { KATEGORIEN, FARBEN, TEXTE } from './einstellungen.js';
 import { freistellen } from './freistellen.js';
 import { kannAnziehen, ebenenFuer, STANDARD_ANPASSUNG } from './anziehen.js';
+import { avatarAktiv, avatarKannAnziehen, anziehenLassen } from './avatar.js';
 import { toast } from './ui.js';
 import * as speicher from './speicher.js';
 import { fotoLook } from './fotolook.js';
@@ -235,6 +236,13 @@ async function speichern() {
   app.neuZeichnen();
   await speicher.speichere('teile', teil);
   if (kannAnziehen(teil.kategorie)) ebenenFuer(teil).catch(() => {});
+  // Mit eigenem Foto: das neue Teil gleich im Hintergrund an dir anziehen (einmal, dann ist es fürs Swipen fertig)
+  if (avatarAktiv() && avatarKannAnziehen(teil.kategorie)) {
+    toast('Wird im Hintergrund an dir angezogen …');
+    anziehenLassen(teil)
+      .then(() => toast('Neues Teil an dir angezogen ✨'))
+      .catch((fehler) => toast(String(fehler?.message || fehler).slice(0, 140)));
+  }
 }
 
 export function start() {

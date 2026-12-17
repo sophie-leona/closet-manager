@@ -7,6 +7,7 @@ import * as speicher from './speicher.js';
 import { anprobieren, anprobeFertig, kannAnprobieren } from './anprobe.js';
 import { ebenenSofort } from './anziehen.js';
 import { hfToken, hfTokenSetzen } from './hf.js';
+import { avatarAktiv, avatarDaten, avatarSetzen, avatarEntfernen, ebeneVon, avatarKannAnziehen, anziehenLassen, avatarStatus } from './avatar.js';
 
 const auswahl = { oben: null, hose: null, schuhe: null, stecken: false };
 let animation = {};       // reihe → 'links' oder 'rechts'
@@ -66,9 +67,11 @@ export function zeichnen() {
     <div class="aktionen-rund">
       <button type="button" class="knopf-rund${istGespeichert() ? ' an' : ''}" data-aktion="speichern" aria-label="${TEXTE.speichern}" title="${TEXTE.speichern}">${HERZ}</button>
       <button type="button" class="knopf-rund" data-aktion="zufall" aria-label="${TEXTE.zufall}" title="${TEXTE.zufall}">${SHUFFLE}</button>
-      ${kannStecken() ? `<button type="button" class="knopf-rund stecken${auswahl.stecken ? ' an' : ''}" data-aktion="stecken" aria-pressed="${auswahl.stecken}"
+      ${!avatarAktiv() && kannStecken() ? `<button type="button" class="knopf-rund stecken${auswahl.stecken ? ' an' : ''}" data-aktion="stecken" aria-pressed="${auswahl.stecken}"
         aria-label="${auswahl.stecken ? 'Oberteil drüber tragen' : 'Oberteil in die Hose stecken'}" title="${auswahl.stecken ? 'Drüber tragen' : 'In die Hose stecken'}">${STECKEN}</button>` : ''}
-      ${kannAnprobieren(auswahl) ? `<button type="button" class="knopf-rund ki${kiZeigen() ? ' an' : ''}" data-aktion="anprobe" ${kiStatus ? 'disabled' : ''}
+      ${avatarFehlt().length ? `<button type="button" class="knopf-rund ki" data-aktion="avatar-anziehen" ${kiStatus ? 'disabled' : ''}
+        aria-label="An mir anziehen (KI)" title="An mir anziehen (KI)">${FUNKELN}</button>` : ''}
+      ${!avatarAktiv() && kannAnprobieren(auswahl) ? `<button type="button" class="knopf-rund ki${kiZeigen() ? ' an' : ''}" data-aktion="anprobe" ${kiStatus ? 'disabled' : ''}
         aria-label="${kiZeigen() ? 'Puppe zeigen' : 'Echt anprobieren (KI)'}" title="${kiZeigen() ? 'Puppe zeigen' : 'Echt anprobieren (KI)'}">${FUNKELN}</button>` : ''}
     </div>`;
   // KI-Foto genau über die Puppe legen (gleiches Seitenverhältnis)
@@ -84,7 +87,34 @@ export function zeichnen() {
   animation = {};
 }
 
-const kiZeigen = () => (kiAnsicht ? anprobeFertig(auswahl) : null);
+const kiZeigen = () => (kiAnsicht && !avatarAktiv() ? anprobeFertig(auswahl) : null);
+
+// Mit eigenem Foto: gewählte Teile, die noch keine Ebene an dir haben
+function avatarFehlt() {
+  if (!avatarAktiv()) return [];
+  const kleid = istKleid(teilMitId(auswahl.oben));
+  return [auswahl.oben, kleid ? null : auswahl.hose].map(teilMitId)
+    .filter((t) => t && avatarKannAnziehen(t.kategorie) && !ebeneVon(t));
+}
+
+async function avatarAnziehen(teile = avatarFehlt()) {
+  if (kiStatus || !teile.length) return;
+  kiStatus = 'Anprobe startet …';
+  zeichnen();
+  const melden = (t) => {
+    kiStatus = t;
+    const el = ansicht().querySelector('.ki-status span:last-child');
+    if (el) el.textContent = t;
+  };
+  let fehler = null;
+  for (const teil of teile) {
+    try { await anziehenLassen(teil, melden); } catch (e) { console.error(e); fehler = e; break; }
+  }
+  kiStatus = null;
+  zeichnen();
+  if (fehler) toast(String(fehler?.message || fehler).slice(0, 160));
+  else toast(teile.length > 1 ? 'Alle Teile angezogen ✨' : 'Angezogen ✨');
+}
 
 async function anprobeStarten() {
   if (kiStatus) return;
@@ -191,9 +221,39 @@ function auswahlOeffnen(reiheId) {
   });
 }
 
+const avatarOffen = () => zustand.teile.filter((t) => avatarKannAnziehen(t.kategorie) && !ebeneVon(t));
+
+// Foto auswählen: das Datei-Feld meldet sich über „change", nicht über Klick
+document.addEventListener('change', async (e) => {
+  const feld = e.target.closest?.('[data-avatar]');
+  if (!feld?.files?.[0]) return;
+  blattSchliessen();
+  toast('Dein Foto wird vorbereitet …');
+  try {
+    await avatarSetzen(feld.files[0]);
+    app.neuZeichnen();
+    toast('Dein Foto ist jetzt die Figur ✓');
+  } catch (fehler) {
+    console.error(fehler);
+    toast('Das Foto konnte nicht geladen werden.');
+  }
+});
+
 function einstellungenOeffnen() {
   blattOeffnen(TEXTE.einstellungen, `
     <p class="blatt-text">${TEXTE.einstellungenText}</p>
+    <h3 class="blatt-titel-klein">Mein Foto</h3>
+    <p class="blatt-text">Statt der Puppe trägst du die Kleidung selbst. Ganzkörperfoto, frontal, eng anliegende dunkle Kleidung, Arme leicht vom Körper weg, ruhige helle Wand.
+      Jedes Teil wird einmal per KI an dir angezogen (etwa 30 Sekunden, gratis mit Tageslimit), danach geht das Wechseln sofort.</p>
+    <div class="einstellung-avatar">
+      ${avatarAktiv() ? `<img src="${avatarDaten().url}" alt="Dein Foto">` : ''}
+      <div class="spalte">
+        <label class="knopf zweit">${avatarAktiv() ? 'Foto ändern' : 'Foto auswählen'}<input type="file" accept="image/*" data-avatar hidden></label>
+        ${avatarAktiv() ? '<button type="button" class="link" data-avatar-weg>Zurück zur Puppe</button>' : ''}
+      </div>
+    </div>
+    ${avatarAktiv() ? `<button type="button" class="knopf zweit breit" data-avatar-alle>Alle Teile an mir anziehen (${avatarOffen().length} fehlen)</button>
+      <p class="blatt-text" style="margin-top:6px">Das Gratis-Kontingent reicht für etwa 5–7 Teile am Tag.</p>` : ''}
     <h3 class="blatt-titel-klein">KI-Anprobe: Hugging-Face-Zugang</h3>
     <p class="blatt-text">Die KI-Anprobe ist gratis, aber begrenzt. Mit deinem eigenen kostenlosen Hugging-Face-Zugang gibt es mehr Versuche pro Tag.
       Token erstellen auf huggingface.co/settings/tokens (Art „Read"). Er bleibt nur auf diesem Gerät.</p>
@@ -205,6 +265,17 @@ function einstellungenOeffnen() {
     <button type="button" class="knopf zweit breit" data-zuruecksetzen style="margin-top:18px">${TEXTE.zuruecksetzen}</button>
     <p class="blatt-text" style="margin-top:14px;text-align:center">App-Version: Stand ${localStorage.getItem('closet-stand') || '–'}</p>`,
   async (e) => {
+    if (e.target.closest('[data-avatar-weg]')) {
+      await avatarEntfernen();
+      blattSchliessen();
+      app.neuZeichnen();
+      return toast('Wieder mit Puppe');
+    }
+    if (e.target.closest('[data-avatar-alle]')) {
+      blattSchliessen();
+      app.zeigeTab('outfit');
+      return avatarAnziehen(avatarOffen());
+    }
     if (e.target.closest('[data-token-speichern]')) {
       const wert = e.target.closest('.blatt, body').querySelector('[data-token]')?.value.trim();
       if (!wert) return toast('Bitte erst den Zugang einfügen.');
@@ -270,6 +341,7 @@ export function start() {
       case 'zufall': return zufall();
       case 'stecken': auswahl.stecken = !auswahl.stecken; return zeichnen();
       case 'anprobe': return anprobeStarten();
+      case 'avatar-anziehen': return avatarAnziehen();
       case 'speichern': return speichern();
       case 'einstellungen': return einstellungenOeffnen();
     }

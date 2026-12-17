@@ -540,3 +540,19 @@ h1.klein { font-size: 20px; }
 .blatt-titel-klein { margin: 18px 0 4px; font-size: 15px; }
 .eingabe { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--linie); font: inherit; font-size: 16px; background: var(--flaeche); color: var(--schrift); }
 .zeile-knoepfe { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+
+/* ---------- Mit eigenem Foto (avatar.js) ---------- */
+.buehne-innen:has(.avatar-figur) { container-type: size; align-items: center; }
+/* immer genau 2:3, so groß wie es passt: sonst verrutschen die Ebenen gegen das Foto */
+.avatar-figur { width: min(100cqw, 100cqh * 2 / 3); height: auto; max-width: none; border-radius: 14px; overflow: hidden; }
+.outfit-karte .avatar-figur, .vorschau .avatar-figur { height: 100%; width: auto; }
+.avatar-figur .puppe { object-fit: fill; }
+.avatar-figur .av-ebene { position: absolute; pointer-events: none; }
+.avatar-figur .av-schuhe { position: absolute; pointer-events: none; }
+.avatar-figur .av-schuhe img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
+.avatar-figur .av-fehlt { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
+.avatar-figur .av-fehlt img { max-width: 46%; max-height: 62%; object-fit: contain; opacity: .9; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
+.avatar-figur .av-fehlt span { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: rgba(255, 255, 255, .85); color: var(--schrift-leise); }
+.einstellung-avatar { display: flex; gap: 12px; align-items: center; margin: 6px 0 10px; }
+.einstellung-avatar img { width: 64px; height: 96px; object-fit: cover; border-radius: 8px; background: #eee; }
+.einstellung-avatar .spalte { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }

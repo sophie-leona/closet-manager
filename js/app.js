@@ -9,6 +9,7 @@ import * as speicher from './speicher.js';
 import * as outfit from './outfit.js';
 import * as schrank from './schrank.js';
 import * as hinzufuegen from './hinzufuegen.js';
+import { avatarLaden } from './avatar.js';
 
 // ---------- Wege zwischen den Bereichen ----------
 
@@ -99,6 +100,7 @@ async function start() {
   navigator.storage?.persist?.().catch(() => {});
 
   try {
+    await avatarLaden();
     if ((await speicher.metaLesen('eingerichtet')) === BEISPIEL_VERSION) {
       zustand.teile = await speicher.alle('teile');
       zustand.outfits = await speicher.alle('outfits');

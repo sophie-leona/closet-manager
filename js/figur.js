@@ -1,8 +1,9 @@
 // Zeichnet die Puppe mit der gewählten Kleidung „angezogen" (Ebenen aus anziehen.js).
 // Wird im Outfit-Tab (groß, antippbar) und bei den gespeicherten Outfits (klein) benutzt.
-import { REIHEN, KLEID_ZONE, PUPPE } from './einstellungen.js';
+import { REIHEN, KLEID_ZONE, PUPPE, AVATAR_ZONEN } from './einstellungen.js';
 import { teilMitId, app } from './zustand.js';
 import { kannAnziehen, ebenenFuer, ebenenSofort } from './anziehen.js';
+import { avatarAktiv, avatarDaten, ebeneVon, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
 
 export const istKleid = (teil) => teil?.kategorie === 'kleider';
 
@@ -20,7 +21,48 @@ function spaeterNeu(teil) {
   });
 }
 
+// Mit eigenem Foto: Foto + fertige Ebenen übereinander (siehe avatar.js)
+function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
+  const av = avatarDaten();
+  const kleid = istKleid(teilMitId(auswahl.oben));
+  let bilder = '';
+  const zonen = REIHEN.map((reihe) => {
+    if (reihe.id === 'hose' && kleid) return '';
+    const zone = AVATAR_ZONEN[reihe.id];
+    const flaeche = `top:${zone.oben}%;left:${zone.links}%;width:${zone.breite}%;height:${zone.hoehe}%;`;
+    const teil = teilMitId(auswahl[reihe.id]);
+    if (!teil) {
+      if (interaktiv && leereReihen.includes(reihe.id)) {
+        return `<button type="button" class="zone zone-leer" style="${flaeche}z-index:20" data-aktion="leere-zone" data-reihe="${reihe.id}">+ ${reihe.kurz}</button>`;
+      }
+      return '';
+    }
+    const anim = animation[reihe.id] ? ` rein-${animation[reihe.id]}` : '';
+    const e = ebeneVon(teil);
+    if (e) {
+      bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${reihe.ebene + 1}">`;
+    } else if (reihe.id === 'schuhe' && av.fuesse) {
+      // Schuhe zieht die KI nicht an: das freigestellte Paar steht an den Füßen
+      const f = av.fuesse, b = Math.min(70, f.b * 1.35), h = b * 0.45;
+      bilder += `<div class="av-schuhe${anim}" style="left:${f.x + f.b / 2 - b / 2}%;top:${f.y - h * 0.92}%;width:${b}%;height:${h}%"><img src="${teil.bild}" alt="" draggable="false"></div>`;
+    } else if (interaktiv && avatarKannAnziehen(teil.kategorie)) {
+      // noch nicht an dir angezogen: kleines Vorschaubild mit Hinweis
+      const laeuft = avatarStatus(teil.id);
+      bilder += `<div class="av-fehlt${anim}" style="${flaeche}z-index:6"><img src="${teil.bild}" alt="" draggable="false"><span>${laeuft ? 'wird angezogen …' : 'noch nicht angezogen'}</span></div>`;
+    }
+    if (!interaktiv) return '';
+    return `<button type="button" class="zone tippflaeche" style="${flaeche}z-index:${20 - reihe.ebene}" data-aktion="auswahl" data-reihe="${reihe.id}" aria-label="${reihe.titel} auswählen"></button>`;
+  }).join('');
+  return `
+    <div class="figur avatar-figur" style="aspect-ratio:${AW} / ${AH}">
+      <img class="puppe" src="${av.url}" alt="Dein Foto" draggable="false">
+      ${bilder}
+      ${zonen}
+    </div>`;
+}
+
 export function figurHTML(auswahl, { interaktiv = false, animation = {}, leereReihen = [] } = {}) {
+  if (avatarAktiv()) return avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen });
   const kleid = istKleid(teilMitId(auswahl.oben));
   let bilder = '';
   const zusammen = zusammenspiel(auswahl, kleid);
