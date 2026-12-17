@@ -5,6 +5,7 @@ import { figurHTML, istKleid } from './figur.js';
 import { toast, blattOeffnen, blattSchliessen } from './ui.js';
 import * as speicher from './speicher.js';
 import { anprobieren, anprobeFertig, kannAnprobieren } from './anprobe.js';
+import { ebenenSofort } from './anziehen.js';
 import { hfToken, hfTokenSetzen } from './hf.js';
 
 const auswahl = { oben: null, hose: null, schuhe: null, stecken: false };
@@ -72,7 +73,14 @@ export function zeichnen() {
     </div>`;
   // KI-Foto genau über die Puppe legen (gleiches Seitenverhältnis)
   const foto = kiZeigen();
-  if (foto) ansicht().querySelector('.figur')?.insertAdjacentHTML('beforeend', `<img class="ki-foto" src="${foto}" alt="Outfit angezogen (KI)" draggable="false">`);
+  if (foto) {
+    // Schuhe zieht die Anprobe-KI nicht an: die Schuhe aus der App kommen obendrauf (bei langer Hose nur der Fuß)
+    const schuh = teilMitId(auswahl.schuhe), hose = teilMitId(auswahl.hose);
+    const schnitt = hose && !istKleid(teilMitId(auswahl.oben)) ? 'clip-path:inset(89% 0 0 0);' : '';
+    const schuhe = (schuh ? ebenenSofort(schuh) || [] : [])
+      .map((e) => `<img class="ebene ki-schuh" src="${e.url}" alt="" draggable="false" style="z-index:31;${schnitt}">`).join('');
+    ansicht().querySelector('.figur')?.insertAdjacentHTML('beforeend', `<img class="ki-foto" src="${foto}" alt="Outfit angezogen (KI)" draggable="false">${schuhe}`);
+  }
   animation = {};
 }
 
