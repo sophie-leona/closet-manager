@@ -527,3 +527,16 @@ h1.klein { font-size: 20px; }
 .fotolook-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 0; font-size: 14px; }
 .fotolook-status .dreh { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: fotolook-dreh 0.9s linear infinite; }
 @keyframes fotolook-dreh { to { transform: rotate(360deg); } }
+
+/* KI-Anprobe */
+.figur .ki-foto { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; z-index: 30; pointer-events: none; animation: ki-rein .5s ease; }
+@keyframes ki-rein { from { opacity: 0; } to { opacity: 1; } }
+.buehne { position: relative; }
+.ki-status { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 8px; max-width: 90%;
+  margin: 0; padding: 9px 14px; border-radius: 999px; background: rgba(20, 20, 20, .82); color: #fff; font-size: 13px; line-height: 1.3; box-shadow: var(--schatten); }
+.ki-status .dreh { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: fotolook-dreh .9s linear infinite; }
+.knopf-rund.ki.an svg { fill: currentColor; }
+.knopf-rund:disabled { opacity: .5; }
+.blatt-titel-klein { margin: 18px 0 4px; font-size: 15px; }
+.eingabe { width: 100%; box-sizing: border-box; padding: 11px 12px; border-radius: 12px; border: 1.5px solid var(--linie); font: inherit; font-size: 16px; background: var(--flaeche); color: var(--schrift); }
+.zeile-knoepfe { display: flex; align-items: center; gap: 14px; margin-top: 8px; }

@@ -6,8 +6,9 @@
 //   3. Original und KI-Bild aufeinander ausrichten (Umriss, dann Feinsuche am Print)
 //   4. Im KI-Bild den Print-Bereich mit glattem KI-Stoff füllen und die Original-Druckfarbe darauf legen
 //      (als Verhältnis Druck/Stoff, so passt sie sich dem neuen Licht an und es gibt keine Ränder)
-import { freistellMaske } from './ki.js';
+import { freistellMaske, erkennen } from './ki.js';
 import { weichzeichnen, glatt } from './produktfoto.js';
+import { hochladen, rufen, ergebnisLaden } from './hf.js';
 
 const RAUM = 'https://black-forest-labs-flux-1-kontext-dev.hf.space';
 const NOMEN = { oberteile: 'top', jacken: 'jacket', kleider: 'dress', hosen: 'pants', rock: 'skirt', schuhe: 'pair of shoes', accessoires: 'accessory' };
@@ -33,34 +34,14 @@ export async function fotoLook(teil, melden = () => {}, { kiBildUrl = null } = {
 // ---------- KI aufrufen ----------
 async function kontext(leinwand, nomen, melden) {
   const blob = await new Promise((ok) => leinwand.toBlob(ok, 'image/jpeg', 0.92));
-  const form = new FormData();
-  form.append('files', blob, 'teil.jpg');
-  const hoch = await fetch(`${RAUM}/gradio_api/upload`, { method: 'POST', body: form });
-  if (!hoch.ok) throw new Error(`Hochladen fehlgeschlagen (${hoch.status})`);
-  const [pfad] = await hoch.json();
+  const bild = await hochladen(RAUM, blob, 'teil.jpg');
   const prompt = `Make this a professional e-commerce product photo of the same ${nomen}, laid flat on a pure white background: `
     + 'remove all wrinkles and creases as if freshly ironed, neat symmetric shape, soft even studio lighting, natural fabric texture. '
     + 'Keep the exact color, the print, all text and every detail unchanged.';
-  const auftrag = await fetch(`${RAUM}/gradio_api/call/infer`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: [{ path: pfad, meta: { _type: 'gradio.FileData' } }, prompt, 0, true, 2.5, 28] }),
-  });
-  if (!auftrag.ok) throw new Error(`KI nicht erreichbar (${auftrag.status})`);
-  const { event_id } = await auftrag.json();
   melden('Die KI bügelt … (dauert etwa 30–60 Sekunden)');
-  const antwort = await (await fetch(`${RAUM}/gradio_api/call/infer/${event_id}`)).text();
-  const teile = antwort.split('event: ');
-  const fertig = teile.find((t) => t.startsWith('complete'));
-  if (!fertig) {
-    const fehler = teile.find((t) => t.startsWith('error'));
-    const text = fehler ? fehler.replace(/^error\s*data:\s*/, '').trim() : '';
-    if (/quota|GPU/i.test(text)) throw new Error('Das Gratis-Kontingent der Bild-KI ist für heute aufgebraucht. Morgen geht es wieder.');
-    throw new Error('Die Bild-KI hat nicht geantwortet' + (text && text !== 'null' ? `: ${text.slice(0, 80)}` : '.'));
-  }
-  const daten = JSON.parse(fertig.slice(fertig.indexOf('data:') + 5).trim());
-  const url = daten[0].url;
-  const bild = await (await fetch(url)).blob();
-  return bildLaden(URL.createObjectURL(bild));
+  const aus = await rufen(RAUM, '/infer', [bild, prompt, 0, true, 2.5, 28], (t) => melden(t || 'Die KI bügelt …'));
+  const datei = Array.isArray(aus[0]) ? aus[0][0] : aus[0];
+  return bildLaden(URL.createObjectURL(await ergebnisLaden(datei)));
 }
 
 // ---------- Hilfen: Bilder ----------
@@ -141,7 +122,9 @@ function printMaske(p, W, H) {
 }
 
 // ---------- Print-Transplantat ----------
-function transplantieren(o, k) {
+// getragen = true: Das KI-Bild zeigt das Teil am Körper (Anprobe). Dann passen die Umrisse nicht aufeinander
+// (Ärmel hängen, Saum steckt). Ausgerichtet wird an der Rumpfbreite, Größe gleichmäßig, oben bündig.
+function transplantieren(o, k, getragen = false, ohnePrint = false) {
   const po = o.d.data, pk = k.d.data;
   const ro = rahmen(po, o.W, o.H), rk = rahmen(pk, k.W, k.H);
   const pm = printMaske(po, o.W, o.H);
@@ -150,6 +133,11 @@ function transplantieren(o, k) {
 
   // Grob: Umrisse aufeinander legen. Abbildung KI-Pixel → Original-Pixel
   let sx = ro.b / rk.b, sy = ro.h / rk.h, dx = 0, dy = 0;
+  if (getragen) {
+    const ruo = rumpf(po, o.W, ro), ruk = rumpf(pk, k.W, rk);
+    sx = sy = ruo.breite / Math.max(1, ruk.breite);
+    dx = ruo.mitte - ro.x0 - (ruk.mitte - rk.x0) * sx;
+  }
   const nachO = (x, y) => [ro.x0 + (x - rk.x0) * sx + dx, ro.y0 + (y - rk.y0) * sy + dy];
 
   // Stoff-Farbe angleichen: Die KI verschiebt Farben manchmal leicht, das Original ist die Wahrheit
@@ -161,11 +149,11 @@ function transplantieren(o, k) {
   const fo = mittel(po, o.W, o.H, (i) => (pm.m[i] ? 1 - pm.maske[i] : 0));
   const pmK = printMaske(pk, k.W, k.H);
   const fk = mittel(pk, k.W, k.H, (i) => (pmK.m[i] ? 1 - pmK.maske[i] : 0));
-  const gain = fo.map((v, c) => Math.max(0.8, Math.min(1.25, v / fk[c])));
+  const gain = fo.map((v, c) => (getragen ? Math.max(0.45, Math.min(1.8, v / fk[c])) : Math.max(0.8, Math.min(1.25, v / fk[c]))));
   for (let i = 0; i < N; i++) if (pk[i * 4 + 3]) for (let c = 0; c < 3; c++) pk[i * 4 + c] = Math.min(255, pk[i * 4 + c] * gain[c]);
 
   koernungAngleichen(po, o.W, o.H, pm, pk, k.W, k.H, pmK);
-  if (pm.anteil < 0.01) { ctx.putImageData(k.d, 0, 0); return zuschneiden(k.c, rk); }   // kein Print: KI-Bild reicht
+  if (pm.anteil < 0.01 || ohnePrint) { ctx.putImageData(k.d, 0, 0); return getragen ? k.c : zuschneiden(k.c, rk); }   // kein Print: KI-Bild reicht
 
   // Fein: am Print ausrichten (Verschiebung und Größe in kleinen Schritten durchprobieren)
   // Print-Rahmen ohne Ausreißer (2 %–98 % der Druckpixel)
@@ -202,7 +190,7 @@ function transplantieren(o, k) {
   };
   let best = { s: passung(sx, sy, 0, 0), sx, sy, dx: 0, dy: 0 };
   const weit = Math.max(px1 - px0, py1 - py0);
-  for (const stufe of [0.1, 0.05, 0.02, 0.008]) {
+  for (const stufe of getragen ? [0.16, 0.08, 0.04, 0.016, 0.006] : [0.1, 0.05, 0.02, 0.008]) {
     const ausgang = { ...best };
     for (const fs of [-1, 0, 1]) for (const ex of [-2, -1, 0, 1, 2]) for (const ey of [-2, -1, 0, 1, 2]) {
       const sx2 = ausgang.sx * (1 + fs * stufe), sy2 = ausgang.sy * (1 + fs * stufe);
@@ -211,6 +199,8 @@ function transplantieren(o, k) {
       if (s > best.s) best = { s, sx: sx2, sy: sy2, dx: ddx, dy: ddy };
     }
   }
+  // Am Körper nur einsetzen, wenn der Print sicher gefunden wurde; sonst bleibt der KI-Print (besser als ein verrutschter)
+  if (getragen && best.s < 0.6) { ctx.putImageData(k.d, 0, 0); return k.c; }
   sx = best.sx; sy = best.sy; dx = best.dx; dy = best.dy;
 
   // Print-Bereich im KI-Bild (aus dem Original abgebildet), großzügig erweitert, damit auch der neu gemalte KI-Print verschwindet
@@ -309,7 +299,60 @@ function transplantieren(o, k) {
     }
   }
   ctx.putImageData(k.d, 0, 0);
-  return zuschneiden(k.c, rk);
+  return getragen ? k.c : zuschneiden(k.c, rk);
+}
+
+// Rumpf eines Teils: Breite und Mitte im Bereich 35–60 % der Höhe (unter den Ärmeln, über dem Saum)
+function rumpf(p, W, r) {
+  const breiten = [], mitten = [];
+  for (let y = Math.round(r.y0 + r.h * 0.35); y <= r.y0 + r.h * 0.6; y += 2) {
+    let a = -1, b = -1;
+    for (let x = r.x0; x <= r.x1; x++) if (p[(y * W + x) * 4 + 3] > 200) { if (a < 0) a = x; b = x; }
+    if (a >= 0) { breiten.push(b - a); mitten.push((a + b) / 2); }
+  }
+  const med = (v) => (v.sort((x, y) => x - y), v[v.length >> 1] || 0);
+  return { breite: med(breiten), mitte: med(mitten) };
+}
+
+// Anprobe-Bild nachbessern: Teil im Bild finden (Kleidungs-KI auf dem Gerät), Farbe aufs echte Teil angleichen,
+// echten Print einsetzen. Schreibt direkt in die Leinwand c.
+const ETIKETTEN = { oberteile: ['Upper-clothes'], jacken: ['Upper-clothes'], kleider: ['Dress', 'Upper-clothes', 'Skirt'], hosen: ['Pants', 'Skirt'] };
+export async function printZurueck(c, teil) {
+  const W = c.width, H = c.height;
+  const { masken, breite, hoehe } = await erkennen(c.toDataURL('image/jpeg', 0.92));
+  const m = new Uint8ClampedArray(breite * hoehe * 4);
+  let treffer = 0;
+  for (const name of ETIKETTEN[teil.kategorie] || []) {
+    const mk = masken[name];
+    if (!mk) continue;
+    for (let i = 0; i < breite * hoehe; i++) if (mk[i]) { m[i * 4 + 3] = 255; treffer++; }
+  }
+  if (treffer < breite * hoehe * 0.01) return;
+  // Maske auf Bildgröße bringen, Kante leicht weich
+  const mc = document.createElement('canvas');
+  mc.width = breite; mc.height = hoehe;
+  mc.getContext('2d').putImageData(new ImageData(m, breite, hoehe), 0, 0);
+  const gross = document.createElement('canvas');
+  gross.width = W; gross.height = H;
+  const gctx = gross.getContext('2d', { willReadFrequently: true });
+  gctx.filter = 'blur(1px)';
+  gctx.drawImage(mc, 0, 0, W, H);
+  const alpha = gctx.getImageData(0, 0, W, H).data;
+
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const ziel = ctx.getImageData(0, 0, W, H);
+  const k = { c: document.createElement('canvas'), W, H, d: new ImageData(new Uint8ClampedArray(ziel.data), W, H) };
+  k.c.width = W; k.c.height = H;
+  for (let i = 0; i < W * H; i++) k.d.data[i * 4 + 3] = alpha[i * 4 + 3];
+  const o = pixel(await bildLaden(teil.bild));
+  transplantieren(o, k, true, teil.kategorie === 'hosen');
+  const z = ziel.data, n = k.d.data;
+  for (let i = 0; i < W * H; i++) {
+    const a = alpha[i * 4 + 3] / 255;
+    if (a <= 0) continue;
+    for (let ch = 0; ch < 3; ch++) z[i * 4 + ch] = z[i * 4 + ch] * (1 - a) + n[i * 4 + ch] * a;
+  }
+  ctx.putImageData(ziel, 0, 0);
 }
 
 // Körnung (Stoffstruktur, Melange, Rippen): Die KI übertreibt sie manchmal. Ist sie deutlich stärker als im Original,

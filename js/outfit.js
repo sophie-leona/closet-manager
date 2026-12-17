@@ -4,11 +4,15 @@ import { REIHEN, TEXTE } from './einstellungen.js';
 import { figurHTML, istKleid } from './figur.js';
 import { toast, blattOeffnen, blattSchliessen } from './ui.js';
 import * as speicher from './speicher.js';
+import { anprobieren, anprobeFertig, kannAnprobieren } from './anprobe.js';
+import { hfToken, hfTokenSetzen } from './hf.js';
 
 const auswahl = { oben: null, hose: null, schuhe: null, stecken: false };
 let animation = {};       // reihe → 'links' oder 'rechts'
 let gewischt = false;     // verhindert, dass nach dem Wischen auch noch „Antippen" ausgelöst wird
 let hinweisWeg = false;   // Wisch-Hinweis nur kurz am Anfang, bis zur ersten Berührung
+let kiAnsicht = true;     // fertiges KI-Anprobe-Foto zeigen (statt Puppe), wenn es für dieses Outfit eins gibt
+let kiStatus = null;      // Text, solange die KI arbeitet
 
 function hinweisAusblenden() {
   if (hinweisWeg) return;
@@ -56,18 +60,50 @@ export function zeichnen() {
         ${figurHTML(auswahl, { interaktiv: true, animation, leereReihen })}
       </div>
       <p class="wisch-hinweis${hinweisWeg ? ' weg' : ''}" aria-hidden="true">${TEXTE.wischHinweis}</p>
+      ${kiStatus ? `<p class="ki-status" role="status"><span class="dreh" aria-hidden="true"></span><span>${kiStatus}</span></p>` : ''}
     </div>
     <div class="aktionen-rund">
       <button type="button" class="knopf-rund${istGespeichert() ? ' an' : ''}" data-aktion="speichern" aria-label="${TEXTE.speichern}" title="${TEXTE.speichern}">${HERZ}</button>
       <button type="button" class="knopf-rund" data-aktion="zufall" aria-label="${TEXTE.zufall}" title="${TEXTE.zufall}">${SHUFFLE}</button>
       ${kannStecken() ? `<button type="button" class="knopf-rund stecken${auswahl.stecken ? ' an' : ''}" data-aktion="stecken" aria-pressed="${auswahl.stecken}"
         aria-label="${auswahl.stecken ? 'Oberteil drüber tragen' : 'Oberteil in die Hose stecken'}" title="${auswahl.stecken ? 'Drüber tragen' : 'In die Hose stecken'}">${STECKEN}</button>` : ''}
+      ${kannAnprobieren(auswahl) ? `<button type="button" class="knopf-rund ki${kiZeigen() ? ' an' : ''}" data-aktion="anprobe" ${kiStatus ? 'disabled' : ''}
+        aria-label="${kiZeigen() ? 'Puppe zeigen' : 'Echt anprobieren (KI)'}" title="${kiZeigen() ? 'Puppe zeigen' : 'Echt anprobieren (KI)'}">${FUNKELN}</button>` : ''}
     </div>`;
+  // KI-Foto genau über die Puppe legen (gleiches Seitenverhältnis)
+  const foto = kiZeigen();
+  if (foto) ansicht().querySelector('.figur')?.insertAdjacentHTML('beforeend', `<img class="ki-foto" src="${foto}" alt="Outfit angezogen (KI)" draggable="false">`);
   animation = {};
+}
+
+const kiZeigen = () => (kiAnsicht ? anprobeFertig(auswahl) : null);
+
+async function anprobeStarten() {
+  if (kiStatus) return;
+  if (anprobeFertig(auswahl)) { kiAnsicht = !kiAnsicht; return zeichnen(); }
+  const fuer = { ...auswahl };
+  kiStatus = 'Anprobe startet …';
+  zeichnen();
+  try {
+    await anprobieren(fuer, (t) => {
+      kiStatus = t;
+      const el = ansicht().querySelector('.ki-status span:last-child');
+      if (el) el.textContent = t;
+    });
+    kiAnsicht = true;
+    if (!anprobeFertig(auswahl)) toast('Anprobe fertig. Wisch zurück zum Outfit, um sie zu sehen.');
+  } catch (fehler) {
+    console.error(fehler);
+    toast(String(fehler?.message || fehler).slice(0, 160));
+  } finally {
+    kiStatus = null;
+    zeichnen();
+  }
 }
 
 // Symbole für die runden Knöpfe (Herz = Speichern, gekreuzte Pfeile = Zufall)
 const HERZ = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`;
+const FUNKELN = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/></svg>`;
 const SHUFFLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22"/><path d="m18 2 4 4-4 4"/><path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"/><path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"/><path d="m18 14 4 4-4 4"/></svg>`;
 
 // Oberteil in die Hose stecken: ein Shirt mit Hosenbund-Linie
@@ -150,9 +186,29 @@ function auswahlOeffnen(reiheId) {
 function einstellungenOeffnen() {
   blattOeffnen(TEXTE.einstellungen, `
     <p class="blatt-text">${TEXTE.einstellungenText}</p>
-    <button type="button" class="knopf zweit breit" data-zuruecksetzen>${TEXTE.zuruecksetzen}</button>
+    <h3 class="blatt-titel-klein">KI-Anprobe: Hugging-Face-Zugang</h3>
+    <p class="blatt-text">Die KI-Anprobe ist gratis, aber begrenzt. Mit deinem eigenen kostenlosen Hugging-Face-Zugang gibt es mehr Versuche pro Tag.
+      Token erstellen auf huggingface.co/settings/tokens (Art „Read"). Er bleibt nur auf diesem Gerät.</p>
+    <input class="eingabe" type="password" autocomplete="off" placeholder="${hfToken() ? 'Zugang ist gespeichert ✓' : 'hf_…'}" data-token>
+    <div class="zeile-knoepfe">
+      <button type="button" class="knopf zweit" data-token-speichern>Speichern</button>
+      ${hfToken() ? '<button type="button" class="link" data-token-weg>Zugang entfernen</button>' : ''}
+    </div>
+    <button type="button" class="knopf zweit breit" data-zuruecksetzen style="margin-top:18px">${TEXTE.zuruecksetzen}</button>
     <p class="blatt-text" style="margin-top:14px;text-align:center">App-Version: Stand ${localStorage.getItem('closet-stand') || '–'}</p>`,
   async (e) => {
+    if (e.target.closest('[data-token-speichern]')) {
+      const wert = e.target.closest('.blatt, body').querySelector('[data-token]')?.value.trim();
+      if (!wert) return toast('Bitte erst den Zugang einfügen.');
+      hfTokenSetzen(wert);
+      blattSchliessen();
+      return toast('Hugging-Face-Zugang gespeichert ✓');
+    }
+    if (e.target.closest('[data-token-weg]')) {
+      hfTokenSetzen('');
+      blattSchliessen();
+      return toast('Zugang entfernt');
+    }
     const k = e.target.closest('[data-zuruecksetzen]');
     if (!k) return;
     if (!k.classList.contains('warnung')) {
@@ -205,6 +261,7 @@ export function start() {
       case 'leer-hinzufuegen': return app.hinzufuegen();
       case 'zufall': return zufall();
       case 'stecken': auswahl.stecken = !auswahl.stecken; return zeichnen();
+      case 'anprobe': return anprobeStarten();
       case 'speichern': return speichern();
       case 'einstellungen': return einstellungenOeffnen();
     }
