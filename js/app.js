@@ -9,7 +9,7 @@ import * as speicher from './speicher.js';
 import * as outfit from './outfit.js';
 import * as schrank from './schrank.js';
 import * as hinzufuegen from './hinzufuegen.js';
-import { avatarLaden, avatarAktiv } from './avatar.js';
+import { avatarLaden, avatarAktiv, alteEbenenAngleichen } from './avatar.js';
 
 // ---------- Wege zwischen den Bereichen ----------
 
@@ -118,6 +118,7 @@ async function start() {
     }
     // alle Teile einmal an die Puppe anziehen, damit das Swipen danach sofort geht
     await alleVorbereiten(zustand.teile);
+    if (avatarAktiv()) await alteEbenenAngleichen(zustand.teile);
   } catch (fehler) {
     console.error('Speicher nicht verfügbar:', fehler);
   }

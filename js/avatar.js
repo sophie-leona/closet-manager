@@ -162,6 +162,8 @@ async function ebeneErstellen(teil, melden) {
   melden(`${was} wird ausgeschnitten …`);
   const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer));
   if (avatar?.id !== fuer.id) throw new Error('Dein Foto wurde inzwischen geändert.');
+  melden(`${was}: Farbe wird angeglichen …`);
+  try { Object.assign(ebene, await farbeAngleichen(ebene.url, teil.bild)); } catch (e) { console.warn('Farbangleich übersprungen', e); }
   teil.avatarEbene = { ...ebene, avatar: fuer.id, kategorie: teil.kategorie, bildLaenge: teil.bild.length };
   await speichere('teile', teil);
   return teil.avatarEbene;
@@ -266,4 +268,110 @@ function fuellungAus(bild, platzhalter, klassen) {
   const z = leinwand(W, H);
   z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
   return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100 };
+}
+
+// ---------- Farbangleich ----------
+// Die Anprobe-KI macht Farben oft heller und gleichmäßiger (hellgrau → weiß, Jeans blasser).
+// Hier wird die fertige Ebene an die Farbe aus dem Foto des Teils angeglichen (im Lab-Farbraum):
+// Mittelwert von Helligkeit und Farbton wird übernommen, der Kontrast nur zum Teil.
+// Licht, Schatten und Falten aus der Anprobe bleiben dabei erhalten.
+export const FARB_VERSION = 2;
+// struktur: wie viel der feinen Stoffstruktur (Melierung, Denim-Körnung) aus dem Foto wieder hinzukommt
+const ANGLEICH = { helligkeit: 1, farbe: 0.9, kontrast: 0.5, struktur: 0.9 };
+
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+const gam = (v) => { v = v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055; return Math.max(0, Math.min(255, Math.round(v * 255))); };
+const fLab = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+const fInv = (t) => (t > 0.206893 ? t * t * t : (t - 16 / 116) / 7.787);
+function zuLab(r, g, b) {
+  r = lin(r); g = lin(g); b = lin(b);
+  const x = fLab((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = fLab(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = fLab((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+function vonLab(L, A, B) {
+  const y = (L + 16) / 116, x = A / 500 + y, z = y - B / 200;
+  const X = fInv(x) * 0.95047, Y = fInv(y), Z = fInv(z) * 1.08883;
+  return [gam(3.2406 * X - 1.5372 * Y - 0.4986 * Z), gam(-0.9689 * X + 1.8758 * Y + 0.0415 * Z), gam(0.0557 * X - 0.204 * Y + 1.057 * Z)];
+}
+// Feine Struktur: wie stark schwankt die Helligkeit von Pixel zu Nachbar (ohne große Schatten/Falten)
+function feinStruktur(daten) {
+  const { width: W, height: H, data: d } = daten;
+  const L = new Float32Array(W * H), ok = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) { L[i] = zuLab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2])[0]; ok[i] = d[i * 4 + 3] >= 250 ? 1 : 0; }
+  let summe = 0, n = 0;
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x;
+    if (!ok[i] || !ok[i - 1] || !ok[i + 1] || !ok[i - W] || !ok[i + W]) continue;
+    const v = L[i] - (L[i - 1] + L[i + 1] + L[i - W] + L[i + W]) / 4;
+    summe += v * v; n++;
+  }
+  return n > 100 ? Math.sqrt(summe / n) : 0;
+}
+// Mittelwert und Streuung je Lab-Kanal über alle deckenden Pixel
+function labWerte(daten) {
+  const d = daten.data, summe = [0, 0, 0], quadrat = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 200) continue;
+    const lab = zuLab(d[i], d[i + 1], d[i + 2]);
+    for (let k = 0; k < 3; k++) { summe[k] += lab[k]; quadrat[k] += lab[k] * lab[k]; }
+    n++;
+  }
+  if (n < 100) return null;
+  const mittel = summe.map((v) => v / n);
+  return { mittel, streuung: quadrat.map((v, k) => Math.sqrt(Math.max(0, v / n - mittel[k] ** 2))) };
+}
+async function pixel(url, max = 512) {
+  const b = await bildLaden(url);
+  const f = Math.min(1, max / Math.max(b.naturalWidth, b.naturalHeight));
+  const c = leinwand(Math.round(b.naturalWidth * f), Math.round(b.naturalHeight * f));
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(b, 0, 0, c.width, c.height);
+  return { c, g, daten: g.getImageData(0, 0, c.width, c.height) };
+}
+
+// Liefert { url, urlRoh, farbangleich } – urlRoh ist die unveränderte Ebene (zum späteren Neu-Angleichen)
+export async function farbeAngleichen(ebenenUrl, teilBildUrl) {
+  const { c, g, daten } = await pixel(ebenenUrl, 4096);
+  // Foto des Teils etwa auf die Größe der Ebene bringen, damit die Struktur vergleichbar ist
+  const foto = (await pixel(teilBildUrl, Math.max(c.width, c.height))).daten;
+  const ziel = labWerte(foto);
+  const ist = labWerte(daten);
+  const fehlt = Math.sqrt(Math.max(0, feinStruktur(foto) ** 2 - feinStruktur(daten) ** 2)) * ANGLEICH.struktur;
+  if (!ziel || !ist) return { url: ebenenUrl, urlRoh: ebenenUrl, farbangleich: FARB_VERSION };
+  const staerke = [ANGLEICH.helligkeit, ANGLEICH.farbe, ANGLEICH.farbe];
+  const faktor = [0, 1, 2].map((k) => {
+    const voll = ist.streuung[k] > 0.5 ? ziel.streuung[k] / ist.streuung[k] : 1;
+    return 1 + (Math.min(2, Math.max(0.5, voll)) - 1) * ANGLEICH.kontrast;
+  });
+  const d = daten.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue;
+    const lab = zuLab(d[i], d[i + 1], d[i + 2]);
+    for (let k = 0; k < 3; k++) {
+      const mitte = ist.mittel[k] + (ziel.mittel[k] - ist.mittel[k]) * staerke[k];
+      lab[k] = mitte + (lab[k] - ist.mittel[k]) * faktor[k];
+    }
+    // fehlende Stoffstruktur als feines Korn zurückgeben (Melierung, Denim)
+    if (fehlt > 0) lab[0] += (Math.random() + Math.random() + Math.random() - 1.5) * 2 * fehlt;
+    lab[0] = Math.max(0, Math.min(100, lab[0]));
+    const [r, gr, b] = vonLab(...lab);
+    d[i] = r; d[i + 1] = gr; d[i + 2] = b;
+  }
+  g.putImageData(daten, 0, 0);
+  return { url: c.toDataURL('image/png'), urlRoh: ebenenUrl, farbangleich: FARB_VERSION };
+}
+
+// Schon angezogene Teile einmal nachträglich angleichen (kostet keine Anprobe)
+export async function alteEbenenAngleichen(teile) {
+  for (const teil of teile) {
+    const e = ebeneVon(teil);
+    if (!e || e.farbangleich === FARB_VERSION) continue;
+    try {
+      Object.assign(e, await farbeAngleichen(e.urlRoh || e.url, teil.bild));
+      await speichere('teile', teil);
+    } catch (fehler) { console.warn('Farbangleich übersprungen', fehler); }
+  }
 }
