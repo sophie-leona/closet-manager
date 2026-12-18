@@ -18,6 +18,8 @@ export const AW = 768, AH = 1152;
 const ART = {
   oberteile: { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'] },
   jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'] },
+  // frei: segmentation_free der Anprobe-KI. Getestet 18.12.: false macht Hosen noch enger und lässt Reste
+  // der alten Kleidung stehen, deshalb überall true.
   hosen:     { fashn: 'bottoms',    teile: ['Pants', 'Skirt', 'Belt'] },
   kleider:   { fashn: 'one-pieces', teile: ['Dress', 'Upper-clothes', 'Skirt', 'Pants', 'Belt'] },
 };
@@ -151,7 +153,7 @@ async function ebeneErstellen(teil, melden) {
   melden(`${was} wird an dir angezogen … (etwa 30 Sekunden)`);
   const person = await (await fetch(fuer.url)).blob();
   const [p, k] = await Promise.all([hochladen(RAUM, person, 'person.jpg'), hochladen(RAUM, await kleidBlob(teil), 'teil.jpg')]);
-  const aus = await rufen(RAUM, '/try_on', [p, k, art.fashn, 'flat-lay', 50, 1.5, 42, true],
+  const aus = await rufen(RAUM, '/try_on', [p, k, art.fashn, 'flat-lay', 50, 1.5, 42, art.frei ?? true],
     (t) => melden(t || `${was} wird an dir angezogen …`));
   const ergebnis = await ergebnisLaden(aus[0]);
   melden(`${was} wird ausgeschnitten …`);

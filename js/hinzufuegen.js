@@ -190,7 +190,8 @@ async function fotoVerarbeiten(datei) {
       const h = fenster().querySelector('[data-hinweis]');
       if (h) h.textContent = TEXTE.kiLaedt;
     }, 2500);
-    const ergebnis = await freistellen(adresse).finally(() => clearTimeout(hinweis));
+    // Mit eigener Figur zieht die Anprobe-KI das Teil an: dann NICHT glätten, sonst gehen Waschung, Struktur und Schnitt verloren
+    const ergebnis = await freistellen(adresse, { glaetten: !avatarAktiv() }).finally(() => clearTimeout(hinweis));
     s.bild = ergebnis.bild;
     s.farbe = ergebnis.farbe;
     s.getragen = ergebnis.getragen;

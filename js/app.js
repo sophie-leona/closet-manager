@@ -9,7 +9,7 @@ import * as speicher from './speicher.js';
 import * as outfit from './outfit.js';
 import * as schrank from './schrank.js';
 import * as hinzufuegen from './hinzufuegen.js';
-import { avatarLaden } from './avatar.js';
+import { avatarLaden, avatarAktiv } from './avatar.js';
 
 // ---------- Wege zwischen den Bereichen ----------
 
@@ -109,7 +109,7 @@ async function start() {
     }
     // ältere eigene Scans bekommen einmal den Produktfoto-Look (geglättet, Licht, Weiß)
     for (const teil of zustand.teile) {
-      if (teil.look || teil.ki || String(teil.id).startsWith('b-')) continue;
+      if (avatarAktiv() || teil.look || teil.ki || String(teil.id).startsWith('b-')) continue;
       try {
         teil.bild = await teilVerschoenern(teil.bild);
         teil.look = 1;
