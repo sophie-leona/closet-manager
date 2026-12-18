@@ -10,6 +10,7 @@ import { hochladen, rufen, ergebnisLaden } from './hf.js';
 import { kleidBlob, RAUM } from './anprobe.js';
 import { erkennen, freistellMaske } from './ki.js';
 import { app } from './zustand.js';
+import { hosenLeitbild } from './leitbild.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
 export const AW = 768, AH = 1152;
@@ -154,7 +155,12 @@ async function ebeneErstellen(teil, melden) {
   const fuer = avatar;
   const was = teil.kategorie === 'hosen' ? 'Hose' : teil.kategorie === 'kleider' ? 'Kleid' : 'Oberteil';
   melden(`${was} wird an dir angezogen … (etwa 30 Sekunden)`);
-  const person = await (await fetch(fuer.url)).blob();
+  // Hosen: Die Figur bekommt vorher einen schlichten Umriss in der echten Weite (leitbild.js), sonst wird jede Hose eng
+  let personUrl = fuer.url;
+  if (teil.kategorie === 'hosen') {
+    try { const lb = await hosenLeitbild(teil, fuer); if (lb) personUrl = lb.url; } catch (e) { console.warn('Leitbild übersprungen', e); }
+  }
+  const person = await (await fetch(personUrl)).blob();
   const [p, k] = await Promise.all([hochladen(RAUM, person, 'person.jpg'), hochladen(RAUM, await kleidBlob(teil), 'teil.jpg')]);
   const aus = await rufen(RAUM, '/try_on', [p, k, art.fashn, 'flat-lay', 50, 1.5, 42, art.frei ?? true],
     (t) => melden(t || `${was} wird an dir angezogen …`));
