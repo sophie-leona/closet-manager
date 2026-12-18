@@ -14,6 +14,8 @@
 //      wird aber vom Schritt aus zu den Füßen der Figur hin ausgerichtet (wie beim Stehen).
 //   7. Zwei Beine, kein Rock: Die Beine überlappen sich nie (zwei Stoffröhren können nur aneinanderliegen),
 //      und zwischen ihnen bleibt ein schmaler Spalt, der nach unten etwas breiter wird.
+//   8. Stoff fällt von der Hüfte: Die Außenkante darf nach unten nur sanft breiter werden (keine Stufe an der
+//      Hüfte, wenn die Hose flach gelegt direkt unter dem Bund ausladend liegt). Gilt nach außen, nie nach innen.
 //   5. Reste fallen nicht auf: Weil die Fläche die Farbe der Hose hat, verschwindet ein übrig gebliebener
 //      Rand im Ergebnis, statt als graue Kante zu stehen.
 import { AW, AH, platzhalterMasken, avatarDaten } from './avatar.js';
@@ -118,6 +120,28 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
       ug.fillRect(cl - wl / 2, Y, wl, f + 1);
       ug.fillRect(cr - wr / 2, Y, wr, f + 1);
     }
+  }
+
+  // Regel 8: Außenkante darf je Zeile höchstens um STEIGUNG Pixel nach außen wandern
+  {
+    const STEIGUNG = 0.28;
+    const roh = ug.getImageData(0, 0, AW, AH);
+    const p = roh.data;
+    let altL = null, altR = null;
+    for (let y = 0; y < AH; y++) {
+      let l = -1, r = -1;
+      for (let x = 0; x < AW; x++) if (p[(y * AW + x) * 4 + 3] > 128) { if (l < 0) l = x; r = x; }
+      if (l < 0) { continue; }
+      // erst ab dem vollen Bund vergleichen (die obersten Zeilen sind nur angeschnitten)
+      if (altL === null && r - l < hueftBreite * 0.8) continue;
+      if (altL !== null) {
+        const minL = altL - STEIGUNG, maxR = altR + STEIGUNG;
+        if (l < minL) { for (let x = l; x < Math.floor(minL); x++) p[(y * AW + x) * 4 + 3] = 0; l = minL; }
+        if (r > maxR) { for (let x = Math.ceil(maxR) + 1; x <= r; x++) p[(y * AW + x) * 4 + 3] = 0; r = maxR; }
+      }
+      altL = l; altR = r;
+    }
+    ug.putImageData(roh, 0, 0);
   }
 
   // Regel 2: glätten (weichzeichnen + Schwelle) und links/rechts angleichen
