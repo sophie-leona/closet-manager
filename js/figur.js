@@ -41,6 +41,9 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
     const e = ebeneVon(teil);
     if (e) {
       bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${reihe.ebene + 1}">`;
+      // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung
+      const f = e.fuellung;
+      if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:1">`;
     } else if (reihe.id === 'schuhe' && av.fuesse) {
       // Schuhe zieht die KI nicht an: das freigestellte Paar steht an den Füßen
       const f = av.fuesse, b = Math.min(70, f.b * 1.35), h = b * 0.45;

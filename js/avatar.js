@@ -15,13 +15,16 @@ import { app } from './zustand.js';
 export const AW = 768, AH = 1152;
 
 // Welche Kategorie die KI wie anzieht und welche erkannten Bereiche danach zum Teil gehören
+// platzhalter: Welche Kleidung der Figur das neue Teil ersetzt. Die Figur trägt sie nur, damit sie nicht nackt
+// dasteht. Wo das neue Teil weniger bedeckt, kommt aus dem Anprobe-Bild Haut statt der alten Kleidung (Hautfüllung).
+const OBEN = ['Upper-clothes', 'Dress'], UNTEN = ['Pants', 'Skirt', 'Belt'];
 const ART = {
-  oberteile: { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'] },
-  jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'] },
+  oberteile: { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
+  jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
   // frei: segmentation_free der Anprobe-KI. Getestet 18.12.: false macht Hosen noch enger und lässt Reste
   // der alten Kleidung stehen, deshalb überall true.
-  hosen:     { fashn: 'bottoms',    teile: ['Pants', 'Skirt', 'Belt'] },
-  kleider:   { fashn: 'one-pieces', teile: ['Dress', 'Upper-clothes', 'Skirt', 'Pants', 'Belt'] },
+  hosen:     { fashn: 'bottoms',    teile: ['Pants', 'Skirt', 'Belt'], platzhalter: UNTEN },
+  kleider:   { fashn: 'one-pieces', teile: ['Dress', 'Upper-clothes', 'Skirt', 'Pants', 'Belt'], platzhalter: [...OBEN, ...UNTEN] },
 };
 export const avatarKannAnziehen = (kategorie) => !!ART[kategorie];
 
@@ -157,7 +160,7 @@ async function ebeneErstellen(teil, melden) {
     (t) => melden(t || `${was} wird an dir angezogen …`));
   const ergebnis = await ergebnisLaden(aus[0]);
   melden(`${was} wird ausgeschnitten …`);
-  const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie);
+  const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer));
   if (avatar?.id !== fuer.id) throw new Error('Dein Foto wurde inzwischen geändert.');
   teil.avatarEbene = { ...ebene, avatar: fuer.id, kategorie: teil.kategorie, bildLaenge: teil.bild.length };
   await speichere('teile', teil);
@@ -166,7 +169,7 @@ async function ebeneErstellen(teil, melden) {
 
 // Aus dem fertigen Anprobe-Bild nur das Teil ausschneiden (durchsichtig, auf die Bühne bezogen).
 // Liefert { url, x, y, b, h } – Lage in % der Bühne. Auch zum Testen mit vorhandenen Bildern nutzbar.
-export async function ebeneAusErgebnis(blob, kategorie) {
+export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null) {
   const art = ART[kategorie];
   const adresse = URL.createObjectURL(blob);
   try {
@@ -206,8 +209,61 @@ export async function ebeneAusErgebnis(blob, kategorie) {
     const W = Math.min(AW, Math.ceil((x1 + 1) * sx) + rand) - X, H = Math.min(AH, Math.ceil((y1 + 1) * sy) + rand) - Y;
     const z = leinwand(W, H);
     z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
-    return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100 };
+    const fuellung = platzhalter ? fuellungAus(bild, platzhalter, art.platzhalter) : null;
+    return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100, fuellung };
   } finally {
     URL.revokeObjectURL(adresse);
   }
+}
+
+// ---------- Hautfüllung ----------
+
+// Wo trägt die Figur ihre Platzhalter-Kleidung? Einmal je Figur erkannt und gemerkt.
+const platzhalterCache = new Map();
+export function platzhalterMasken(fuer = avatar) {
+  if (!fuer) return Promise.resolve(null);
+  if (!platzhalterCache.has(fuer.id)) {
+    const auftrag = erkennen(fuer.url).catch((e) => { console.warn('Platzhalter nicht erkannt', e); platzhalterCache.delete(fuer.id); return null; });
+    platzhalterCache.set(fuer.id, auftrag);
+  }
+  return platzhalterCache.get(fuer.id);
+}
+
+// Aus dem Anprobe-Bild den ganzen Bereich der alten Platzhalter-Kleidung nehmen (etwas größer, weiche Kante).
+// Dort hat die KI entweder das neue Teil oder Haut gemalt. Diese Ebene liegt UNTER aller Kleidung.
+function fuellungAus(bild, platzhalter, klassen) {
+  const { masken, breite, hoehe } = platzhalter;
+  const m = new Uint8Array(breite * hoehe);
+  for (const name of klassen) { const mk = masken[name]; if (mk) for (let i = 0; i < m.length; i++) if (mk[i]) m[i] = 1; }
+  // um 3 Pixel ausdehnen, damit kein dunkler Saum der alten Kleidung bleibt
+  let rand = m;
+  for (let schritt = 0; schritt < 3; schritt++) {
+    const neu = new Uint8Array(rand);
+    for (let y = 1; y < hoehe - 1; y++) for (let x = 1; x < breite - 1; x++) {
+      const i = y * breite + x;
+      if (!rand[i] && (rand[i - 1] || rand[i + 1] || rand[i - breite] || rand[i + breite])) neu[i] = 1;
+    }
+    rand = neu;
+  }
+  let x0 = breite, y0 = hoehe, x1 = -1, y1 = -1;
+  for (let y = 0; y < hoehe; y++) for (let x = 0; x < breite; x++) if (rand[y * breite + x]) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return null;
+  const mc = leinwand(breite, hoehe), mg = mc.getContext('2d');
+  const md = mg.createImageData(breite, hoehe);
+  for (let i = 0; i < rand.length; i++) md.data[i * 4 + 3] = rand[i] ? 255 : 0;
+  mg.putImageData(md, 0, 0);
+  const c = leinwand(AW, AH), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bild, 0, 0, AW, AH);
+  g.globalCompositeOperation = 'destination-in';
+  g.filter = 'blur(1.5px)';
+  g.drawImage(mc, 0, 0, AW, AH);
+  const sx = AW / breite, sy = AH / hoehe, r = 4;
+  const X = Math.max(0, Math.floor(x0 * sx) - r), Y = Math.max(0, Math.floor(y0 * sy) - r);
+  const W = Math.min(AW, Math.ceil((x1 + 1) * sx) + r) - X, H = Math.min(AH, Math.ceil((y1 + 1) * sy) + r) - Y;
+  const z = leinwand(W, H);
+  z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
+  return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100 };
 }
