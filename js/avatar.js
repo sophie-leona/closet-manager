@@ -11,6 +11,7 @@ import { kleidBlob, RAUM } from './anprobe.js';
 import { erkennen, freistellMaske } from './ki.js';
 import { app } from './zustand.js';
 import { hosenLeitbild } from './leitbild.js';
+import { lokalVerfuegbar, lokalAnprobieren } from './lokal.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
 export const AW = 768, AH = 1152;
@@ -18,7 +19,9 @@ export const AW = 768, AH = 1152;
 // Welche Kategorie die KI wie anzieht und welche erkannten Bereiche danach zum Teil gehören
 // platzhalter: Welche Kleidung der Figur das neue Teil ersetzt. Die Figur trägt sie nur, damit sie nicht nackt
 // dasteht. Wo das neue Teil weniger bedeckt, kommt aus dem Anprobe-Bild Haut statt der alten Kleidung (Hautfüllung).
-const OBEN = ['Upper-clothes', 'Dress'], UNTEN = ['Pants', 'Skirt', 'Belt'];
+// Bei Hosen und Kleidern gehören auch die Beine der Figur dazu: Bei weiten Hosen sähe man sonst zwischen den
+// Hosenbeinen die nackten Beine der Figur statt Hintergrund. Die Anprobe-KI hat dort das Richtige gemalt.
+const OBEN = ['Upper-clothes', 'Dress'], UNTEN = ['Pants', 'Skirt', 'Belt', 'Left-leg', 'Right-leg'];
 const ART = {
   oberteile: { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
   jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
@@ -154,17 +157,26 @@ async function ebeneErstellen(teil, melden) {
   const art = ART[teil.kategorie];
   const fuer = avatar;
   const was = teil.kategorie === 'hosen' ? 'Hose' : teil.kategorie === 'kleider' ? 'Kleid' : 'Oberteil';
-  melden(`${was} wird an dir angezogen … (etwa 30 Sekunden)`);
   // Hosen: Die Figur bekommt vorher einen schlichten Umriss in der echten Weite (leitbild.js), sonst wird jede Hose eng
   let personUrl = fuer.url;
   if (teil.kategorie === 'hosen') {
     try { const lb = await hosenLeitbild(teil, fuer); if (lb) personUrl = lb.url; } catch (e) { console.warn('Leitbild übersprungen', e); }
   }
   const person = await (await fetch(personUrl)).blob();
-  const [p, k] = await Promise.all([hochladen(RAUM, person, 'person.jpg'), hochladen(RAUM, await kleidBlob(teil), 'teil.jpg')]);
-  const aus = await rufen(RAUM, '/try_on', [p, k, art.fashn, 'flat-lay', 50, 1.5, 42, art.frei ?? true],
-    (t) => melden(t || `${was} wird an dir angezogen …`));
-  const ergebnis = await ergebnisLaden(aus[0]);
+  const kleid = await kleidBlob(teil);
+  let ergebnis;
+  // Zuerst die lokale KI auf dem Mac (kein Tageslimit), sonst Hugging Face
+  if (await lokalVerfuegbar()) {
+    melden(`${was} wird an dir angezogen … (lokal auf dem Mac, etwa 5 Minuten)`);
+    ergebnis = await lokalAnprobieren(person, kleid, { kategorie: art.fashn, frei: art.frei ?? true },
+      (anteil) => melden(anteil == null ? `${was}: lokale KI startet …` : `${was} wird an dir angezogen … ${Math.round(anteil * 100)} %`));
+  } else {
+    melden(`${was} wird an dir angezogen … (etwa 30 Sekunden)`);
+    const [p, k] = await Promise.all([hochladen(RAUM, person, 'person.jpg'), hochladen(RAUM, kleid, 'teil.jpg')]);
+    const aus = await rufen(RAUM, '/try_on', [p, k, art.fashn, 'flat-lay', 50, 1.5, 42, art.frei ?? true],
+      (t) => melden(t || `${was} wird an dir angezogen …`));
+    ergebnis = await ergebnisLaden(aus[0]);
+  }
   melden(`${was} wird ausgeschnitten …`);
   const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer));
   if (avatar?.id !== fuer.id) throw new Error('Dein Foto wurde inzwischen geändert.');
