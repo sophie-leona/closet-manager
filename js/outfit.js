@@ -47,7 +47,9 @@ export function zeichnen() {
   if (!zustand.teile.length) {
     ansicht().innerHTML = kopfHTML() + `
       <div class="leer gross">
-        <img class="leer-puppe" src="bilder/puppe.svg" alt="">
+        ${avatarAktiv()
+          ? `<img class="leer-figur" src="${avatarDaten().url}" alt="Deine Figur" draggable="false">`
+          : '<img class="leer-puppe" src="bilder/puppe.svg" alt="">'}
         <h2>${TEXTE.leerTitel}</h2>
         <p>${TEXTE.leerText}</p>
         <button type="button" class="knopf haupt" data-aktion="leer-hinzufuegen">${TEXTE.leerKnopf}</button>

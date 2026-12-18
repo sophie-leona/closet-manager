@@ -263,6 +263,8 @@ h1.klein { font-size: 20px; }
 .leer.gross { flex: 1; justify-content: center; }
 .leer h2 { color: var(--schrift); }
 .leer-puppe { height: 180px; opacity: .55; }
+.leer-figur { flex: 1 1 auto; min-height: 0; max-height: 58vh; width: auto; max-width: 100%; object-fit: contain; }
+.leer.gross:has(.leer-figur) { padding-top: 8px; gap: 10px; }
 
 /* ---------- Schrank ---------- */
 .umschalter {
