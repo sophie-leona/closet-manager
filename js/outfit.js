@@ -243,7 +243,7 @@ function einstellungenOeffnen() {
   blattOeffnen(TEXTE.einstellungen, `
     <p class="blatt-text">${TEXTE.einstellungenText}</p>
     <h3 class="blatt-titel-klein">Mein Foto</h3>
-    <p class="blatt-text">Statt der Puppe trägst du die Kleidung selbst. Ganzkörperfoto, frontal, eng anliegende dunkle Kleidung, Arme leicht vom Körper weg, ruhige helle Wand.
+    <p class="blatt-text">Statt der Puppe trägst du die Kleidung selbst. Ganzkörperfoto, frontal, eng anliegende dunkle Kleidung, Arme leicht vom Körper weg. Der Hintergrund wird automatisch entfernt.
       Jedes Teil wird einmal per KI an dir angezogen (etwa 30 Sekunden, gratis mit Tageslimit), danach geht das Wechseln sofort.</p>
     <div class="einstellung-avatar">
       ${avatarAktiv() ? `<img src="${avatarDaten().url}" alt="Dein Foto">` : ''}

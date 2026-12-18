@@ -8,7 +8,7 @@ import { metaLesen, metaSchreiben } from './speicher.js';
 import { speichere } from './speicher.js';
 import { hochladen, rufen, ergebnisLaden } from './hf.js';
 import { kleidBlob, RAUM } from './anprobe.js';
-import { erkennen } from './ki.js';
+import { erkennen, freistellMaske } from './ki.js';
 import { app } from './zustand.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
@@ -27,42 +27,75 @@ let avatar = null;   // { id, url, fuesse: { x, y, b } in % }
 export const avatarDaten = () => avatar;
 export const avatarAktiv = () => !!avatar;
 
+// Standardfigur: so startet die App, solange du kein eigenes Foto gesetzt hast.
+// Schon freigestellt und auf Weiß (mit personAufWeiss erstellt). Neue Figur: Datei ersetzen und id hochzählen.
+const STANDARD = { id: 'standard-3', url: 'bilder/standardfigur.jpg', fuesse: { x: 43.2, b: 13.8, y: 94.9 } };
+
 export async function avatarLaden() {
-  try { avatar = (await metaLesen('avatar')) || null; } catch { avatar = null; }
+  try {
+    avatar = (await metaLesen('avatar')) || null;
+    // neue Standardfigur einmal übernehmen (ersetzt auch ein älteres Test-Foto)
+    if ((await metaLesen('standardfigur')) !== STANDARD.id) {
+      let fuesse = STANDARD.fuesse;
+      if (!fuesse) try { fuesse = await fuesseFinden(STANDARD.url); } catch (e) { console.warn('Füße nicht gefunden', e); }
+      avatar = { ...STANDARD, fuesse };
+      await metaSchreiben('avatar', avatar);
+      await metaSchreiben('standardfigur', STANDARD.id);
+    }
+  } catch { avatar = null; }
   return avatar;
 }
 
 const bildLaden = (src) => new Promise((ok, fehler) => { const b = new Image(); b.crossOrigin = 'anonymous'; b.onload = () => ok(b); b.onerror = fehler; b.src = src; });
 const leinwand = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
-// Foto (Datei) auf die 2:3-Bühne bringen: ganz sichtbar, mittig, Rand mit der Hintergrundfarbe des Fotos auffüllen
-export async function avatarSetzen(datei) {
+// Person freistellen und auf die 2:3-Bühne stellen: rein weißer Hintergrund, Figur mittig,
+// immer gleich groß (Kopf bis Fuß 90 % der Höhe), damit Anprobe und Schuhe überall gleich sitzen.
+// Liefert eine JPEG-Daten-URL.
+export async function personAufWeiss(datei) {
   const adresse = URL.createObjectURL(datei);
   try {
     const b = await bildLaden(adresse);
-    const c = leinwand(AW, AH), g = c.getContext('2d', { willReadFrequently: true });
-    // Randfarbe: Mittelwert der obersten Bildzeile (meist Wand)
-    const probe = leinwand(b.naturalWidth, 4), pg = probe.getContext('2d', { willReadFrequently: true });
-    pg.drawImage(b, 0, 0);
-    const z = pg.getImageData(0, 0, b.naturalWidth, 1).data;
-    let r = 0, gr = 0, bl = 0;
-    for (let i = 0; i < z.length; i += 4) { r += z[i]; gr += z[i + 1]; bl += z[i + 2]; }
-    const n = z.length / 4;
-    g.fillStyle = `rgb(${r / n | 0},${gr / n | 0},${bl / n | 0})`;
+    // Arbeitsgröße begrenzen (Arbeitsspeicher am Handy)
+    const s = Math.min(1, 1600 / Math.max(b.naturalWidth, b.naturalHeight));
+    const W = Math.round(b.naturalWidth * s), H = Math.round(b.naturalHeight * s);
+    const quelle = leinwand(W, H), qg = quelle.getContext('2d', { willReadFrequently: true });
+    qg.imageSmoothingQuality = 'high';
+    qg.drawImage(b, 0, 0, W, H);
+    const alpha = await freistellMaske(quelle);
+    // Umriss der Person (sicher erkannte Pixel)
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (alpha[y * W + x] > 128) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < 0) throw new Error('Auf dem Foto wurde keine Person gefunden.');
+    // Hintergrund durchsichtig machen
+    const px = qg.getImageData(0, 0, W, H);
+    for (let i = 0; i < W * H; i++) px.data[i * 4 + 3] = alpha[i];
+    qg.putImageData(px, 0, 0);
+    // auf Weiß setzen
+    const c = leinwand(AW, AH), g = c.getContext('2d');
+    g.fillStyle = '#fff';
     g.fillRect(0, 0, AW, AH);
-    const f = Math.min(AW / b.naturalWidth, AH / b.naturalHeight);
-    const w = b.naturalWidth * f, h = b.naturalHeight * f;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    const f = Math.min((AH * 0.9) / bh, (AW * 0.94) / bw);
+    const w = bw * f, h = bh * f;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(b, (AW - w) / 2, (AH - h) / 2, w, h);
-    const url = c.toDataURL('image/jpeg', 0.92);
-    let fuesse = null;
-    try { fuesse = await fuesseFinden(url); } catch (e) { console.warn('Füße nicht gefunden', e); }
-    avatar = { id: Date.now().toString(36), url, fuesse };
-    await metaSchreiben('avatar', avatar);
-    return avatar;
+    g.drawImage(quelle, x0, y0, bw, bh, (AW - w) / 2, AH * 0.05, w, h);
+    return c.toDataURL('image/jpeg', 0.92);
   } finally {
     URL.revokeObjectURL(adresse);
   }
+}
+
+// Eigenes Foto als Figur setzen: wird automatisch freigestellt und auf Weiß gestellt
+export async function avatarSetzen(datei) {
+  const url = await personAufWeiss(datei);
+  let fuesse = null;
+  try { fuesse = await fuesseFinden(url); } catch (e) { console.warn('Füße nicht gefunden', e); }
+  avatar = { id: Date.now().toString(36), url, fuesse };
+  await metaSchreiben('avatar', avatar);
+  return avatar;
 }
 
 export async function avatarEntfernen() {
