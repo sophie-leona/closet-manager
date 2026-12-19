@@ -213,6 +213,7 @@ async function ebeneErstellen(teil, melden) {
   melden(`${was}: Farbe wird angeglichen …`);
   try { Object.assign(ebene, await farbeAngleichen(ebene.url, teil.bild)); } catch (e) { console.warn('Farbangleich übersprungen', e); }
   if (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') ebene.saum = await saumMessen(ebene);
+  if (teil.kategorie === 'hosen') ebene.bundOben = await bundMessen(ebene);
   if (teil.steckbrief) ebene.steckbrief = { ...teil.steckbrief.werte };
   teil.avatarEbene = { ...ebene, avatar: fuer.id, kategorie: teil.kategorie, bildLaenge: teil.bild.length };
   await speichere('teile', teil);
@@ -516,6 +517,46 @@ export async function farbeAngleichen(ebenenUrl, teilBildUrl) {
 }
 
 // Schon angezogene Teile einmal nachträglich angleichen (kostet keine Anprobe)
+// Regel S7 (19.12.): Die Anprobe-KI zieht Hosen von sich aus auf die Taille (Bund bei 37–38 % statt am Leitbild-Bund
+// bei 42 %), jede Hose wirkte High Waist. Darum wird die fertige Hose beim Anzeigen auf die Soll-Bundhöhe gesetzt:
+// Oberkante = Ziel, Saum bleibt am Boden, dazwischen gestaucht (Bund, Knopf, Schlaufen bleiben erhalten).
+// Ziel in % der Bühnenhöhe relativ zur Oberkante der Platzhalter-Shorts der Figur (Mid: leicht darunter).
+export const BUND_ZIEL = { high: -1.2, mid: 1.8, low: 4.3 };
+export function bundOben(ebene) { return ebene.bundOben ?? ebene.y; }
+export function hoseAnzeige(teil) {
+  const e = ebeneVon(teil);
+  if (!e || teil.kategorie !== 'hosen' || avatar?.shortsOben == null) return e;
+  const ziel = avatar.shortsOben + (BUND_ZIEL[teil.steckbrief?.werte?.bund] ?? BUND_ZIEL.mid);
+  const bund = bundOben(e), unten = e.y + e.h;
+  if (ziel <= bund) return e;   // nie nach oben ziehen
+  // Bildausschnitt über dem Bund (Fehlpixel) mitverschieben: lineare Abbildung bund→ziel, unten bleibt
+  const k = (unten - ziel) / (unten - bund);
+  const y = unten - (unten - e.y) * k;
+  // Die Aussparungen für die Hände rutschen mit nach unten. Damit dort kein Weiß durchscheint, liegt die
+  // unverschobene Hose darunter (ab dem neuen Bund), siehe figur.js. Hände bleiben, wo sie sind.
+  // Probiert und verworfen: Löcher mit Hosenstoff stopfen (graue Streifen am Unterarm), Hände mitverschieben (Kanten am Arm).
+  // Nur der Streifen unter den Händen ist offen: von der Unterkante der Hände bis zu der Stelle, an die sie gerutscht wäre
+  const hd = e.haende;
+  const unter = hd && { ...e, von: hd.y + hd.h - 0.6, bis: unten - (unten - (hd.y + hd.h)) * k + 0.6, links: hd.x - 0.5, rechts: hd.x + hd.b + 0.5 };
+  return { ...e, y, h: unten - y, unter };
+}
+
+// Oberkante des Bunds einer fertigen Hose (in % der Bühne): erste Zeile, in der die mittlere Hälfte überwiegend deckt
+export async function bundMessen(ebene) {
+  const b = await bildLaden(ebene.url);
+  const W = b.naturalWidth, H = b.naturalHeight;
+  const c = leinwand(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(b, 0, 0);
+  const d = g.getImageData(0, 0, W, H).data;
+  const x0 = Math.round(W / 4), x1 = Math.round((3 * W) / 4);
+  for (let y = 0; y < H; y++) {
+    let n = 0;
+    for (let x = x0; x < x1; x++) if (d[(y * W + x) * 4 + 3] > 128) n++;
+    if (n > (x1 - x0) * 0.35) return ebene.y + (y / H) * ebene.h;
+  }
+  return ebene.y;
+}
+
 // Echter Saum eines Oberteils (in % der Bühne): tiefste deckende Zeile im mittleren Drittel, als Median der Spalten.
 // Der Bildausschnitt selbst reicht oft durch einzelne Fehlpixel tiefer und taugt nicht als Grenze.
 export async function saumMessen(ebene) {
@@ -536,8 +577,23 @@ export async function saumMessen(ebene) {
 }
 
 export async function alteEbenenAngleichen(teile) {
+  // Regel S7: Oberkante der Platzhalter-Shorts der Figur einmal messen (Bezug für die Bundhöhe)
+  if (avatar && avatar.shortsOben == null) {
+    try {
+      const p = await platzhalterMasken(avatar);
+      const m = p?.masken?.Pants;
+      if (m) {
+        let y0 = -1;
+        for (let y = 0; y < p.hoehe && y0 < 0; y++) for (let x = 0; x < p.breite; x++) if (m[y * p.breite + x]) { y0 = y; break; }
+        if (y0 >= 0) { avatar.shortsOben = (y0 / p.hoehe) * 100; await metaSchreiben('avatar', avatar); }
+      }
+    } catch (f) { console.warn('Shorts nicht gemessen', f); }
+  }
   for (const teil of teile) {
     const e = ebeneVon(teil);
+    if (e && teil.kategorie === 'hosen' && e.bundOben == null) {
+      try { e.bundOben = await bundMessen(e); await speichere('teile', teil); } catch (f) { console.warn('Bund nicht gemessen', f); }
+    }
     if (e && (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') && e.saum == null) {
       try { e.saum = await saumMessen(e); await speichere('teile', teil); } catch (f) { console.warn('Saum nicht gemessen', f); }
     }

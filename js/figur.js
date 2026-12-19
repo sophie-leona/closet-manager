@@ -3,7 +3,7 @@
 import { REIHEN, KLEID_ZONE, PUPPE, AVATAR_ZONEN } from './einstellungen.js';
 import { teilMitId, app } from './zustand.js';
 import { kannAnziehen, ebenenFuer, ebenenSofort } from './anziehen.js';
-import { avatarAktiv, avatarDaten, ebeneVon, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
+import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
 
 export const istKleid = (teil) => teil?.kategorie === 'kleider';
 
@@ -26,7 +26,7 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
   const av = avatarDaten();
   const kleid = istKleid(teilMitId(auswahl.oben));
   // Oberteil in die Hose gesteckt: liegt unter der Hose und wird an deren Bund abgeschnitten
-  const gesteckt = !kleid && auswahl.stecken ? ebeneVon(teilMitId(auswahl.hose)) : null;
+  const gesteckt = !kleid && auswahl.stecken ? hoseAnzeige(teilMitId(auswahl.hose)) : null;
   // Regel „drüber“: Ein Oberteil über der Hose verdeckt sie bis zu seinem Saum ganz. Seitlich darf oberhalb des
   // Saums keine Hose herausschauen (unrealistisch). Hose und ihre Füllung beginnen deshalb erst am Saum.
   const obenE = !kleid && !auswahl.stecken && auswahl.hose ? ebeneVon(teilMitId(auswahl.oben)) : null;
@@ -48,7 +48,8 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       return '';
     }
     const anim = animation[reihe.id] ? ` rein-${animation[reihe.id]}` : '';
-    const e = ebeneVon(teil);
+    // Hosen: auf die Soll-Bundhöhe gesetzt (Regel S7)
+    const e = reihe.id === 'hose' ? hoseAnzeige(teil) : ebeneVon(teil);
     if (e) {
       let z = reihe.ebene + 1, schnitt = '';
       if (reihe.id === 'oben' && gesteckt) {
@@ -57,6 +58,13 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
         schnitt = `clip-path:inset(0 0 ${weg}% 0);`;
       }
       if (reihe.id === 'hose') schnitt = ueberSaum(e);
+      // Regel S7: unverschobene Hose darunter, nur im Streifen unter den Händen (füllt die mitgerutschten Aussparungen)
+      if (e.unter) {
+        const u = e.unter, pc = (v, a, l) => Math.max(0, Math.min(100, (v - a) / l * 100));
+        const oben = pc(u.von, u.y, u.h), unten = 100 - pc(u.bis, u.y, u.h);
+        const links = pc(u.links, u.x, u.b), rechts = 100 - pc(u.rechts, u.x, u.b);
+        bilder += `<img class="av-ebene${anim}" src="${u.url}" alt="" draggable="false" style="left:${u.x}%;top:${u.y}%;width:${u.b}%;height:${u.h}%;z-index:${z};clip-path:inset(${oben}% ${rechts}% ${unten}% ${links}%);">`;
+      }
       bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${z};${schnitt}">`;
       // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
