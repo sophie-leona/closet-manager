@@ -3,6 +3,7 @@
 import { REIHEN, KLEID_ZONE, PUPPE, AVATAR_ZONEN } from './einstellungen.js';
 import { teilMitId, app } from './zustand.js';
 import { kannAnziehen, ebenenFuer, ebenenSofort } from './anziehen.js';
+import { schuheAnzeige } from './schuhe.js';
 import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
 
 export const istKleid = (teil) => teil?.kategorie === 'kleider';
@@ -188,13 +189,16 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       const obenTeilE = !kleid && reihe.id === 'hose' ? ebeneVon(teilMitId(auswahl.oben)) : null;
       if (hd && obenTeilE) hd = haendeUnterOberteil(hd, obenTeilE) || { ...hd, unter: true };
       if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:${hd.unter ? 3 : 9}">`;
-    } else if (reihe.id === 'schuhe' && av.fuesse) {
-      // Schuhe zieht die KI nicht an: das freigestellte Paar steht an den Füßen
-      // Breite aus der Fußspanne, Höhe ergibt sich aus dem Bild (Stiefel gehen so von selbst bis zum Knie).
-      // Unterkante = Sohle knapp unter den Füßen. Ebene 2: über Haut und Füßen, unter der Hose (z 3),
-      // damit lange Hosen über den Schuh fallen und nur die Spitze herausschaut.
-      const f = av.fuesse, b = Math.min(45, f.b * 1.8);
-      bilder += `<div class="av-schuhe${anim}" style="left:${f.x + f.b / 2 - b / 2}%;bottom:${100 - f.y - 0.8}%;width:${b}%;z-index:2"><img src="${teil.bild}" alt="" draggable="false"></div>`;
+    } else if (reihe.id === 'schuhe') {
+      // Regel F1 (schuhe.js): jeder Schuh einzeln auf seinen Fuß, Schaft am Bein. Ebene 2: über Haut und Füßen,
+      // unter der Hose (z 3), damit lange Hosen über den Schuh fallen.
+      const sc = schuheAnzeige(teil);
+      // Unter einer langen Hose steckt der Schaft in der Hose: nur was unter dem Saum liegt, ist zu sehen
+      // (sonst sieht man ihn im Spalt zwischen den Hosenbeinen)
+      const hoseE = !kleid ? hoseAnzeige(teilMitId(auswahl.hose)) : null;
+      const saumHose = hoseE ? hoseE.y + hoseE.h - 2.5 : 0;
+      const schnittS = saumHose > 0 ? `clip-path:inset(${saumHose}% 0 0 0);` : '';
+      if (sc) bilder += `<img class="av-ebene${anim}" src="${sc.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:2;${schnittS}">`;
     } else if (interaktiv && avatarKannAnziehen(teil.kategorie)) {
       // noch nicht an dir angezogen: kleines Vorschaubild mit Hinweis
       const laeuft = avatarStatus(teil.id);
