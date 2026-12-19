@@ -10,7 +10,7 @@ import { hochladen, rufen, ergebnisLaden } from './hf.js';
 import { kleidBlob, RAUM } from './anprobe.js';
 import { erkennen, freistellMaske } from './ki.js';
 import { app } from './zustand.js';
-import { hosenLeitbild, oberteilLeitbild } from './leitbild.js';
+import { hosenLeitbild, oberteilLeitbild, aermelAnlegen } from './leitbild.js';
 import { lokalVerfuegbar, lokalAnprobieren } from './lokal.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
@@ -174,7 +174,12 @@ async function ebeneErstellen(teil, melden) {
     } catch (e) { console.warn('Leitbild übersprungen', e); }
   }
   const person = await (await fetch(personUrl)).blob();
-  const kleid = await kleidBlob(teil);
+  // Regel O8: Ärmel im Kleidungsfoto nach unten drehen (getragen fallen sie mit der Schulter)
+  let kleidTeil = teil;
+  if (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') {
+    try { kleidTeil = { ...teil, bild: await aermelAnlegen(teil.bild) }; } catch (e) { console.warn('Ärmel bleiben', e); }
+  }
+  const kleid = await kleidBlob(kleidTeil);
   let ergebnis;
   // Zuerst die lokale KI auf dem Mac (kein Tageslimit), sonst Hugging Face
   if (await lokalVerfuegbar()) {
@@ -189,8 +194,9 @@ async function ebeneErstellen(teil, melden) {
     ergebnis = await ergebnisLaden(aus[0]);
   }
   melden(`${was} wird ausgeschnitten …`);
-  const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer));
-  if (saum) Object.assign(ebene, await ebeneKappen(ebene, saum * 100 + 1));
+  // Mit verlängertem Oberteil gibt es keinen Bauchstreifen; die (im Leitbild hell gemachten) Shorts bleiben die der Figur
+  const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer), saum ? { klassen: OBEN } : {});
+  if (saum) Object.assign(ebene, await ebeneKappen(ebene, saum * 100));
   if (avatar?.id !== fuer.id) throw new Error('Dein Foto wurde inzwischen geändert.');
   melden(`${was}: Farbe wird angeglichen …`);
   try { Object.assign(ebene, await farbeAngleichen(ebene.url, teil.bild)); } catch (e) { console.warn('Farbangleich übersprungen', e); }
@@ -201,7 +207,7 @@ async function ebeneErstellen(teil, melden) {
 
 // Aus dem fertigen Anprobe-Bild nur das Teil ausschneiden (durchsichtig, auf die Bühne bezogen).
 // Liefert { url, x, y, b, h } – Lage in % der Bühne. Auch zum Testen mit vorhandenen Bildern nutzbar.
-export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null) {
+export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null, { klassen = null } = {}) {
   const art = ART[kategorie];
   const adresse = URL.createObjectURL(blob);
   try {
@@ -269,7 +275,7 @@ export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null) {
     const W = Math.min(AW, Math.ceil((x1 + 1) * sx) + rand) - X, H = Math.min(AH, Math.ceil((y1 + 1) * sy) + rand) - Y;
     const z = leinwand(W, H);
     z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
-    const fuellung = platzhalter ? fuellungAus(bild, platzhalter, art.platzhalter) : null;
+    const fuellung = platzhalter ? fuellungAus(bild, platzhalter, klassen || art.platzhalter) : null;
     return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100, fuellung, haende };
   } finally {
     URL.revokeObjectURL(adresse);

@@ -213,14 +213,21 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
 // Lösung wie bei Hosen: Die Länge wird aus den Proportionen des Fotos gemessen (Länge : Körperbreite) und vor der
 // Anprobe als schlichte Verlängerung in der Stofffarbe auf die Figur gelegt.
 // Regeln:
-//   O1. Maßstab: Flach gelegt ist ein Oberteil etwa 1,4-mal so breit wie der Körper von vorn (halber Umfang).
+//   O1. Maßstab: Flach gelegt ist ein Oberteil etwa 1,3-mal so breit wie der Körper von vorn (halber Umfang).
 //       Gemessen wird die Breite unterhalb der Ärmel (45–80 % der Länge), Länge = Schulter bis Saum.
 //   O2. Grenzen: höchstens bis kurz über den Schritt (längere Oberteile sind Kleider), und nur wenn das Oberteil
 //       länger als das Platzhalter-Top ist. Crop-Tops bekommen kein Leitbild.
 //   O3. Nur Form und Farbe, glatte Kanten, Arme und Hände der Figur bleiben vorne (wie bei Hosen).
 //   O4. Die Fläche setzt in der Mitte des Platzhalter-Tops an (kein loser Kasten) und ist nie schmaler als der
 //       Körper der Figur in dieser Höhe.
-const FLACH_ZU_VORN = 1.4;
+//   O5. Die Platzhalter-Shorts unter dem Saum werden hell, damit die KI Oberteil und Hose trennt.
+//   O7. Ärmel hängen mit dem Arm: Flach gelegt stehen Ärmel waagerecht ab, getragen fallen sie mit der Schulter
+//       nach unten. Die Ärmellänge wird im Foto gemessen (Ärmelkante von der Schulter bis zum Saum) und als
+//       anliegender Ärmel über den Oberarm der Figur gelegt. Erst unterhalb des Ärmels kommt der nackte Arm.
+// Kalibriert am 19.12. an Sophies Rückmeldung: 1,4 machte das schwarze T-Shirt einen Ticken zu lang (weit über
+// die Hüfte), ein normales Shirt endet knapp über der Hüfte. Nur in kleinen Schritten ändern (±0,05 ≈ ±1 % Höhe).
+const FLACH_ZU_VORN = 1.3;
+const VORLAUF = 0.04;
 
 export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast = false } = {}) {
   const schnitt = await schnittMessen(teil.bild);
@@ -255,8 +262,23 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   const f = (koerperFig * FLACH_ZU_VORN) / koerperFoto;
   const schulter = tO * sy;
   const saum = Math.min(schulter + L * f, schritt * sy - AH * 0.012);
+  // Die KI macht Oberteile etwas kürzer als das Leitbild (gemessen 19.12.: ca. 4 % der Höhe). Darum geht die Fläche
+  // um VORLAUF über den Ziel-Saum hinaus; die fertige Ebene wird danach genau am Ziel-Saum abgeschnitten (O6).
+  const flaecheBis = Math.min(saum + AH * VORLAUF, schritt * sy - AH * 0.005);
   const platzSaum = tU * sy;
-  if (saum < platzSaum + AH * 0.01) return null;
+  const verlaengern = saum >= platzSaum + AH * 0.01;
+
+  // Regel O7: Ärmel im Foto messen. Ärmelzeilen = mindestens 1,3-mal so breit wie der Körper (obere Hälfte); die breitere Brust eines Tanktops zählt nicht.
+  let aermelEnde = -1, breitMax = 0;
+  for (let y = fo; y < fo + L * 0.5; y++) {
+    const [l, r] = spanne(fm, fw, y);
+    if (l < 0) continue;
+    if (r - l > koerperFoto * 1.3) { aermelEnde = y; breitMax = Math.max(breitMax, r - l); }
+  }
+  // Länge der Ärmelkante: von der Schulterecke (Körperrand oben) bis zum Ärmelsaum
+  const aermelFoto = aermelEnde > fo ? Math.hypot(aermelEnde - fo, (breitMax - koerperFoto) / 2) : 0;
+  const aermel = aermelFoto * f * 0.8;   // getragen etwas kürzer als die flache Kante (Stoff liegt in der Achsel)
+  if (!verlaengern && aermel < AH * 0.02) return null;
 
   // Verlängerung zeichnen: ab etwas über dem Platzhalter-Saum bis zum gemessenen Saum, Breite aus dem Foto
   const um = leinwand(AW, AH), ug = um.getContext('2d', { willReadFrequently: true });
@@ -264,7 +286,7 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   // Körper der Figur je Zeile (Platzhalter-Top + Shorts, ohne Arme): Das Oberteil bedeckt ihn immer ganz
   const koerper = new Uint8Array(mb * mh);
   for (const k of ['Upper-clothes', 'Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < koerper.length; i++) if (m[i]) koerper[i] = 1; }
-  for (let Y = Math.round(schulter + (platzSaum - schulter) * 0.55); Y <= saum; Y++) {
+  for (let Y = Math.round(schulter + (platzSaum - schulter) * 0.55); verlaengern && Y <= flaecheBis; Y++) {
     const yp = Math.min(fu, Math.round(fo + (Y - schulter) / f));
     const [l, r] = spanne(fm, fw, yp);
     let links = l < 0 ? mitte : mitte - ((r - l) * f) / FLACH_ZU_VORN / 2, rechts = l < 0 ? mitte : mitte + ((r - l) * f) / FLACH_ZU_VORN / 2;
@@ -289,23 +311,97 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   const c = leinwand(AW, AH), g2 = c.getContext('2d');
   g2.drawImage(bild, 0, 0, AW, AH);
   g2.filter = 'blur(0.8px)'; g2.drawImage(glatt, 0, 0); g2.filter = 'none';
+  // Regel O7: anliegende Ärmel über die Oberarme
+  const armeOben = new Uint8Array(mb * mh), armeUnten = new Uint8Array(mb * mh);
+  for (const k of ['Left-arm', 'Right-arm']) {
+    const m = masken[k]; if (!m) continue;
+    let top = -1;
+    for (let i = 0; i < mb * mh && top < 0; i++) if (m[i]) top = Math.floor(i / mb);
+    const ende = top + aermel / sy;
+    for (let i = 0; i < mb * mh; i++) if (m[i]) { if (Math.floor(i / mb) < ende) armeOben[i] = 1; else armeUnten[i] = 1; }
+  }
+  if (aermel > 0) {
+    const ac = leinwand(mb, mh), acg = ac.getContext('2d');
+    const acd = acg.createImageData(mb, mh);
+    for (let i = 0; i < mb * mh; i++) if (armeOben[i]) { acd.data[i * 4] = r0; acd.data[i * 4 + 1] = g0; acd.data[i * 4 + 2] = b0; acd.data[i * 4 + 3] = 255; }
+    acg.putImageData(acd, 0, 0);
+    // Ärmel etwas weiter als der Arm (Stoff liegt locker an)
+    g2.filter = 'blur(2px)';
+    for (const [dx, dy] of [[-3, 0], [3, 0], [0, 0]]) g2.drawImage(ac, dx, dy, AW, AH);
+    g2.filter = 'none';
+  }
   // Test O5: Shorts unterhalb des Saums hell machen, damit die KI Oberteil und Hose klar unterscheidet
-  if (kontrast) {
+  if (kontrast && verlaengern) {
     const sh = leinwand(mb, mh), shg = sh.getContext('2d');
     const sd = shg.createImageData(mb, mh);
-    for (const k of ['Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i] && Math.floor(i / mb) * sy > saum) { sd.data[i * 4] = 205; sd.data[i * 4 + 1] = 200; sd.data[i * 4 + 2] = 192; sd.data[i * 4 + 3] = 255; } }
+    for (const k of ['Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i] && Math.floor(i / mb) * sy > flaecheBis) { sd.data[i * 4] = 205; sd.data[i * 4 + 1] = 200; sd.data[i * 4 + 2] = 192; sd.data[i * 4 + 3] = 255; } }
     shg.putImageData(sd, 0, 0);
     g2.filter = 'blur(1px)'; g2.drawImage(sh, 0, 0, AW, AH); g2.filter = 'none';
   }
   // Regel O3: Arme und Hände wieder nach vorn
   const arme = leinwand(mb, mh), ag = arme.getContext('2d');
   const ad = ag.createImageData(mb, mh);
-  for (const k of ['Left-arm', 'Right-arm']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i]) ad.data[i * 4 + 3] = 255; }
+  for (let i = 0; i < mb * mh; i++) if (armeUnten[i]) ad.data[i * 4 + 3] = 255;
   ag.putImageData(ad, 0, 0);
   const vorn = leinwand(AW, AH), vg = vorn.getContext('2d');
   vg.drawImage(bild, 0, 0, AW, AH);
   vg.globalCompositeOperation = 'destination-in';
   vg.filter = 'blur(1px)'; vg.drawImage(arme, 0, 0, AW, AH);
   g2.drawImage(vorn, 0, 0);
-  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { saum: saum / AH, verhaeltnis: L / koerperFoto } };
+  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { saum: verlaengern ? saum / AH : null, aermel: aermel / AH, verhaeltnis: L / koerperFoto } };
+}
+
+// Regel O8 (Kleidungsfoto): Ärmel anlegen. Die KI übernimmt die Ärmelform vor allem aus dem Kleidungsfoto. Flach
+// gelegt stehen Ärmel fast waagerecht ab, getragen fallen sie mit der Schulter. Darum werden die Ärmel im Foto vor
+// der Anprobe um die Schulterecke nach unten gedreht. Oberteile ohne Ärmel (Tanktops) bleiben unverändert.
+const AERMEL_WINKEL = 32;   // Grad nach unten
+export async function aermelAnlegen(teilBild) {
+  const schnitt = await schnittMessen(teilBild);
+  if (!schnitt) return teilBild;
+  const { W, H, maske, oben: fo, unten: fu } = schnitt;
+  const L = fu - fo;
+  const spanne = (y) => { let l = -1, r = -1; for (let x = 0; x < W; x++) if (maske[y * W + x]) { if (l < 0) l = x; r = x; } return [l, r]; };
+  const median = (a) => { const s = a.filter((v) => v != null).sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const unterAermel = Array.from({ length: Math.round(L * 0.35) }, (_, k) => spanne(fo + Math.round(L * 0.45) + k));
+  const koerper = median(unterAermel.map(([l, r]) => r - l));
+  let aermelEnde = -1;
+  for (let y = fo; y < fo + L * 0.5; y++) { const [l, r] = spanne(y); if (l >= 0 && r - l > koerper * 1.3) aermelEnde = y; }
+  if (aermelEnde < 0) return teilBild;
+  // Körperband: Breite knapp unter den Ärmeln (Brust)
+  const brust = Array.from({ length: Math.max(1, Math.round(L * 0.06)) }, (_, k) => spanne(Math.min(fu, aermelEnde + Math.round(L * 0.03) + k)));
+  const kl = median(brust.map(([l]) => l)), kr = median(brust.map(([, r]) => r));
+  const unterkante = aermelEnde + Math.round(L * 0.05);
+  const b = await bildLaden(teilBild);
+  const rumpf = leinwand(W, H), rg = rumpf.getContext('2d');
+  rg.drawImage(b, 0, 0);
+  const seite = (links) => {
+    const c = leinwand(W, H), g = c.getContext('2d');
+    g.drawImage(b, 0, 0);
+    const d = g.getImageData(0, 0, W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const drin = y <= unterkante && (links ? x < kl - 1 : x > kr + 1);
+      if (!drin) d.data[(y * W + x) * 4 + 3] = 0;
+    }
+    g.putImageData(d, 0, 0);
+    return c;
+  };
+  // Ärmel aus dem Rumpf entfernen
+  const rd = rg.getImageData(0, 0, W, H);
+  for (let y = 0; y <= unterkante; y++) for (let x = 0; x < W; x++) if (x < kl - 1 || x > kr + 1) rd.data[(y * W + x) * 4 + 3] = 0;
+  rg.putImageData(rd, 0, 0);
+  // mit Rand, damit gedrehte Ärmel nicht abgeschnitten werden
+  const R = Math.round(Math.max(W, H) * 0.1);
+  const aus = leinwand(W + 2 * R, H + 2 * R), ag = aus.getContext('2d');
+  ag.translate(R, R);
+  ag.drawImage(rumpf, 0, 0);
+  const drehY = fo + L * 0.06, w = (AERMEL_WINKEL * Math.PI) / 180;
+  for (const links of [true, false]) {
+    ag.save();
+    ag.translate(links ? kl : kr, drehY);
+    ag.rotate(links ? -w : w);   // links gegen den Uhrzeigersinn = Ärmelende nach unten
+    ag.translate(-(links ? kl : kr), -drehY);
+    ag.drawImage(seite(links), 0, 0);
+    ag.restore();
+  }
+  return aus.toDataURL('image/png');
 }
