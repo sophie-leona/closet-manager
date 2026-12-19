@@ -27,6 +27,14 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
   const kleid = istKleid(teilMitId(auswahl.oben));
   // Oberteil in die Hose gesteckt: liegt unter der Hose und wird an deren Bund abgeschnitten
   const gesteckt = !kleid && auswahl.stecken ? ebeneVon(teilMitId(auswahl.hose)) : null;
+  // Regel „drüber“: Ein Oberteil über der Hose verdeckt sie bis zu seinem Saum ganz. Seitlich darf oberhalb des
+  // Saums keine Hose herausschauen (unrealistisch). Hose und ihre Füllung beginnen deshalb erst am Saum.
+  const obenE = !kleid && !auswahl.stecken && auswahl.hose ? ebeneVon(teilMitId(auswahl.oben)) : null;
+  const ueberSaum = (ebene) => {
+    if (!obenE || !ebene) return '';
+    const weg = (((obenE.saum ?? obenE.y + obenE.h) - 0.6) - ebene.y) / ebene.h * 100;
+    return weg > 0 ? `clip-path:inset(${Math.min(100, weg)}% 0 0 0);` : '';
+  };
   let bilder = '';
   const zonen = REIHEN.map((reihe) => {
     if (reihe.id === 'hose' && kleid) return '';
@@ -48,10 +56,11 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
         const weg = Math.max(0, ((e.y + e.h) - (gesteckt.y + 1.5)) / e.h * 100);
         schnitt = `clip-path:inset(0 0 ${weg}% 0);`;
       }
+      if (reihe.id === 'hose') schnitt = ueberSaum(e);
       bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${z};${schnitt}">`;
       // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
-      if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0}">`;
+      if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0};${reihe.id === 'hose' ? ueberSaum(f) : ''}">`;
       // Hände, die über dem Teil liegen: über aller Kleidung, ohne Farbangleich
       const hd = e.haende;
       if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:9">`;

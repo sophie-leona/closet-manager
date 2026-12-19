@@ -194,12 +194,14 @@ async function ebeneErstellen(teil, melden) {
     ergebnis = await ergebnisLaden(aus[0]);
   }
   melden(`${was} wird ausgeschnitten …`);
-  // Mit verlängertem Oberteil gibt es keinen Bauchstreifen; die (im Leitbild hell gemachten) Shorts bleiben die der Figur
-  const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer), saum ? { klassen: OBEN } : {});
+  // Mit verlängertem Oberteil: Füllung = Top und Shorts, aber nur bis zum Saum. Darunter liegen die im Leitbild hell
+  // gemachten Shorts (nicht übernehmen); darüber hat die KI neben dem Shirt Hintergrund/Arm gemalt (Regel „drüber“).
+  const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer), saum ? { klassen: [...OBEN, 'Pants', 'Skirt', 'Belt'], bis: saum } : {});
   if (saum) Object.assign(ebene, await ebeneKappen(ebene, saum * 100));
   if (avatar?.id !== fuer.id) throw new Error('Dein Foto wurde inzwischen geändert.');
   melden(`${was}: Farbe wird angeglichen …`);
   try { Object.assign(ebene, await farbeAngleichen(ebene.url, teil.bild)); } catch (e) { console.warn('Farbangleich übersprungen', e); }
+  if (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') ebene.saum = await saumMessen(ebene);
   teil.avatarEbene = { ...ebene, avatar: fuer.id, kategorie: teil.kategorie, bildLaenge: teil.bild.length };
   await speichere('teile', teil);
   return teil.avatarEbene;
@@ -207,7 +209,7 @@ async function ebeneErstellen(teil, melden) {
 
 // Aus dem fertigen Anprobe-Bild nur das Teil ausschneiden (durchsichtig, auf die Bühne bezogen).
 // Liefert { url, x, y, b, h } – Lage in % der Bühne. Auch zum Testen mit vorhandenen Bildern nutzbar.
-export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null, { klassen = null } = {}) {
+export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null, { klassen = null, bis = null } = {}) {
   const art = ART[kategorie];
   const adresse = URL.createObjectURL(blob);
   try {
@@ -275,7 +277,7 @@ export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null, { kl
     const W = Math.min(AW, Math.ceil((x1 + 1) * sx) + rand) - X, H = Math.min(AH, Math.ceil((y1 + 1) * sy) + rand) - Y;
     const z = leinwand(W, H);
     z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
-    const fuellung = platzhalter ? fuellungAus(bild, platzhalter, klassen || art.platzhalter) : null;
+    const fuellung = platzhalter ? fuellungAus(bild, platzhalter, klassen || art.platzhalter, bis) : null;
     return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100, fuellung, haende };
   } finally {
     URL.revokeObjectURL(adresse);
@@ -367,12 +369,13 @@ export function platzhalterMasken(fuer = avatar) {
 
 // Aus dem Anprobe-Bild den ganzen Bereich der alten Platzhalter-Kleidung nehmen (etwas größer, weiche Kante).
 // Dort hat die KI entweder das neue Teil oder Haut gemalt. Diese Ebene liegt UNTER aller Kleidung.
-function fuellungAus(bild, platzhalter, klassen) {
+function fuellungAus(bild, platzhalter, klassen, bis = null) {
   const { masken, breite, hoehe } = platzhalter;
   const m = new Uint8Array(breite * hoehe);
   for (const name of klassen) { const mk = masken[name]; if (mk) for (let i = 0; i < m.length; i++) if (mk[i]) m[i] = 1; }
   // Lücken zwischen den Bereichen schließen (z. B. der Bauchstreifen zwischen Platzhalter-Top und -Shorts)
   lueckenSchliessen(m, breite, hoehe, Math.max(3, Math.round(breite / 50)));
+  if (bis != null) m.fill(0, Math.max(0, Math.round(bis * hoehe)) * breite);
   // um 3 Pixel ausdehnen, damit kein dunkler Saum der alten Kleidung bleibt
   let rand = m;
   for (let schritt = 0; schritt < 3; schritt++) {
@@ -501,9 +504,31 @@ export async function farbeAngleichen(ebenenUrl, teilBildUrl) {
 }
 
 // Schon angezogene Teile einmal nachträglich angleichen (kostet keine Anprobe)
+// Echter Saum eines Oberteils (in % der Bühne): tiefste deckende Zeile im mittleren Drittel, als Median der Spalten.
+// Der Bildausschnitt selbst reicht oft durch einzelne Fehlpixel tiefer und taugt nicht als Grenze.
+export async function saumMessen(ebene) {
+  const b = await bildLaden(ebene.url);
+  const W = b.naturalWidth, H = b.naturalHeight;
+  const c = leinwand(W, H), g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(b, 0, 0);
+  const d = g.getImageData(0, 0, W, H).data;
+  const tiefen = [];
+  for (let x = Math.round(W / 3); x < (2 * W) / 3; x += 2) {
+    let t = -1;
+    for (let y = H - 1; y >= 0; y--) if (d[(y * W + x) * 4 + 3] > 128) { t = y; break; }
+    if (t >= 0) tiefen.push(t);
+  }
+  if (!tiefen.length) return ebene.y + ebene.h;
+  tiefen.sort((a, z) => a - z);
+  return ebene.y + (tiefen[Math.floor(tiefen.length / 2)] / H) * ebene.h;
+}
+
 export async function alteEbenenAngleichen(teile) {
   for (const teil of teile) {
     const e = ebeneVon(teil);
+    if (e && (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') && e.saum == null) {
+      try { e.saum = await saumMessen(e); await speichere('teile', teil); } catch (f) { console.warn('Saum nicht gemessen', f); }
+    }
     if (!e || e.farbangleich === FARB_VERSION) continue;
     try {
       Object.assign(e, await farbeAngleichen(e.urlRoh || e.url, teil.bild));
