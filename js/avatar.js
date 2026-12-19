@@ -10,7 +10,7 @@ import { hochladen, rufen, ergebnisLaden } from './hf.js';
 import { kleidBlob, RAUM } from './anprobe.js';
 import { erkennen, freistellMaske } from './ki.js';
 import { app } from './zustand.js';
-import { hosenLeitbild } from './leitbild.js';
+import { hosenLeitbild, oberteilLeitbild } from './leitbild.js';
 import { lokalVerfuegbar, lokalAnprobieren } from './lokal.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
@@ -165,6 +165,14 @@ async function ebeneErstellen(teil, melden) {
   if (teil.kategorie === 'hosen') {
     try { const lb = await hosenLeitbild(teil, fuer); if (lb) personUrl = lb.url; } catch (e) { console.warn('Leitbild übersprungen', e); }
   }
+  // Oberteile: echte Länge aus den Proportionen des Fotos (sonst wird ein normales Shirt zum Crop-Top)
+  let saum = null;
+  if (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') {
+    try {
+      const lb = await oberteilLeitbild(teil, fuer, { kontrast: true });
+      if (lb) { personUrl = lb.url; saum = lb.schnitt.saum; }
+    } catch (e) { console.warn('Leitbild übersprungen', e); }
+  }
   const person = await (await fetch(personUrl)).blob();
   const kleid = await kleidBlob(teil);
   let ergebnis;
@@ -182,6 +190,7 @@ async function ebeneErstellen(teil, melden) {
   }
   melden(`${was} wird ausgeschnitten …`);
   const ebene = await ebeneAusErgebnis(ergebnis, teil.kategorie, await platzhalterMasken(fuer));
+  if (saum) Object.assign(ebene, await ebeneKappen(ebene, saum * 100 + 1));
   if (avatar?.id !== fuer.id) throw new Error('Dein Foto wurde inzwischen geändert.');
   melden(`${was}: Farbe wird angeglichen …`);
   try { Object.assign(ebene, await farbeAngleichen(ebene.url, teil.bild)); } catch (e) { console.warn('Farbangleich übersprungen', e); }
@@ -299,6 +308,26 @@ function ausMaske(bild, maske, breite, hoehe, ausdehnen = 0, weich = 1.2) {
   const z = leinwand(W, H);
   z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
   return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100 };
+}
+
+// Regel O6: Eine Oberteil-Ebene endet am gemessenen Saum (in % der Bühne). Bei gleicher Farbe von Oberteil und
+// Platzhalter-Shorts (Schwarz auf Schwarz) zählt die Erkennung sonst die Shorts zum Oberteil, und es hängt bis
+// in den Schritt. Die Kante wird über wenige Pixel weich ausgeblendet.
+export async function ebeneKappen(ebene, untenProzent) {
+  const b = await bildLaden(ebene.url);
+  const c = leinwand(b.naturalWidth, b.naturalHeight), g = c.getContext('2d');
+  g.drawImage(b, 0, 0);
+  const grenze = ((untenProzent - ebene.y) / ebene.h) * c.height;
+  if (grenze >= c.height) return {};
+  const weich = 6;
+  const v = g.createLinearGradient(0, grenze - weich, 0, grenze);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = v; g.fillRect(0, grenze - weich, c.width, weich);
+  g.fillStyle = '#000'; g.fillRect(0, grenze, c.width, c.height - grenze);
+  const neu = leinwand(c.width, Math.max(1, Math.ceil(grenze)));
+  neu.getContext('2d').drawImage(c, 0, 0);
+  return { url: neu.toDataURL('image/png'), h: ebene.h * (neu.height / c.height) };
 }
 
 // Kleine Lücken in einer Maske schließen (ausdehnen, dann wieder schrumpfen), r = Radius in Pixeln

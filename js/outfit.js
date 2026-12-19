@@ -69,7 +69,7 @@ export function zeichnen() {
     <div class="aktionen-rund">
       <button type="button" class="knopf-rund${istGespeichert() ? ' an' : ''}" data-aktion="speichern" aria-label="${TEXTE.speichern}" title="${TEXTE.speichern}">${HERZ}</button>
       <button type="button" class="knopf-rund" data-aktion="zufall" aria-label="${TEXTE.zufall}" title="${TEXTE.zufall}">${SHUFFLE}</button>
-      ${!avatarAktiv() && kannStecken() ? `<button type="button" class="knopf-rund stecken${auswahl.stecken ? ' an' : ''}" data-aktion="stecken" aria-pressed="${auswahl.stecken}"
+      ${kannStecken() ? `<button type="button" class="knopf-rund stecken${auswahl.stecken ? ' an' : ''}" data-aktion="stecken" aria-pressed="${auswahl.stecken}"
         aria-label="${auswahl.stecken ? 'Oberteil drüber tragen' : 'Oberteil in die Hose stecken'}" title="${auswahl.stecken ? 'Drüber tragen' : 'In die Hose stecken'}">${STECKEN}</button>` : ''}
       ${avatarFehlt().length ? `<button type="button" class="knopf-rund ki" data-aktion="avatar-anziehen" ${kiStatus ? 'disabled' : ''}
         aria-label="An mir anziehen (KI)" title="An mir anziehen (KI)">${FUNKELN}</button>` : ''}

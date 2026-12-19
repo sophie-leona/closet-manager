@@ -25,6 +25,8 @@ function spaeterNeu(teil) {
 function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
   const av = avatarDaten();
   const kleid = istKleid(teilMitId(auswahl.oben));
+  // Oberteil in die Hose gesteckt: liegt unter der Hose und wird an deren Bund abgeschnitten
+  const gesteckt = !kleid && auswahl.stecken ? ebeneVon(teilMitId(auswahl.hose)) : null;
   let bilder = '';
   const zonen = REIHEN.map((reihe) => {
     if (reihe.id === 'hose' && kleid) return '';
@@ -40,7 +42,13 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
     const anim = animation[reihe.id] ? ` rein-${animation[reihe.id]}` : '';
     const e = ebeneVon(teil);
     if (e) {
-      bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${reihe.ebene + 1}">`;
+      let z = reihe.ebene + 1, schnitt = '';
+      if (reihe.id === 'oben' && gesteckt) {
+        z = 2;
+        const weg = Math.max(0, ((e.y + e.h) - (gesteckt.y + 1.5)) / e.h * 100);
+        schnitt = `clip-path:inset(0 0 ${weg}% 0);`;
+      }
+      bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${z};${schnitt}">`;
       // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
       if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0}">`;

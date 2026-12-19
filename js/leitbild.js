@@ -206,3 +206,106 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
 
   return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { weite: schnitt.weite, laenge: schnitt.laenge * fy / AH, lang } };
 }
+
+// ---------- Leitbild für Oberteile (19.12.) ----------
+// Problem: Ein normales T-Shirt kam als Crop-Top heraus. Die KI liest die Länge schlecht aus dem flach gelegten Foto
+// und orientiert sich am kurzen Platzhalter-Top der Figur.
+// Lösung wie bei Hosen: Die Länge wird aus den Proportionen des Fotos gemessen (Länge : Körperbreite) und vor der
+// Anprobe als schlichte Verlängerung in der Stofffarbe auf die Figur gelegt.
+// Regeln:
+//   O1. Maßstab: Flach gelegt ist ein Oberteil etwa 1,4-mal so breit wie der Körper von vorn (halber Umfang).
+//       Gemessen wird die Breite unterhalb der Ärmel (45–80 % der Länge), Länge = Schulter bis Saum.
+//   O2. Grenzen: höchstens bis kurz über den Schritt (längere Oberteile sind Kleider), und nur wenn das Oberteil
+//       länger als das Platzhalter-Top ist. Crop-Tops bekommen kein Leitbild.
+//   O3. Nur Form und Farbe, glatte Kanten, Arme und Hände der Figur bleiben vorne (wie bei Hosen).
+//   O4. Die Fläche setzt in der Mitte des Platzhalter-Tops an (kein loser Kasten) und ist nie schmaler als der
+//       Körper der Figur in dieser Höhe.
+const FLACH_ZU_VORN = 1.4;
+
+export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast = false } = {}) {
+  const schnitt = await schnittMessen(teil.bild);
+  const platz = await platzhalterMasken(figur);
+  if (!schnitt || !platz) return null;
+  const { masken, breite: mb, hoehe: mh } = platz;
+  const sx = AW / mb, sy = AH / mh;
+  const median = (a) => { const s = a.filter((v) => v > 0).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+  const spanne = (m, W, y) => { let l = -1, r = -1; for (let x = 0; x < W; x++) if (m[y * W + x]) { if (l < 0) l = x; r = x; } return [l, r]; };
+
+  // Foto: Länge und Körperbreite unterhalb der Ärmel
+  const { W: fw, maske: fm, oben: fo, unten: fu } = schnitt;
+  const L = fu - fo;
+  const koerperFoto = median(Array.from({ length: Math.round(L * 0.35) }, (_, k) => { const [l, r] = spanne(fm, fw, fo + Math.round(L * 0.45) + k); return r - l; }));
+  if (!koerperFoto) return null;
+
+  // Figur: Platzhalter-Top (Schulter, Saum, Körperbreite, Mitte) und Schritt
+  const top = masken['Upper-clothes'];
+  if (!top) return null;
+  let tO = -1, tU = -1;
+  for (let y = 0; y < mh; y++) { let n = 0; for (let x = 0; x < mb; x++) n += top[y * mb + x]; if (n > 3) { if (tO < 0) tO = y; tU = y; } }
+  if (tO < 0) return null;
+  const tL = tU - tO;
+  const zeilen = Array.from({ length: Math.round(tL * 0.35) }, (_, k) => spanne(top, mb, tO + Math.round(tL * 0.45) + k));
+  const koerperFig = median(zeilen.map(([l, r]) => r - l)) * sx;
+  const mitte = (median(zeilen.map(([l, r]) => l + r)) / 2) * sx;
+  const hose = masken.Pants;
+  let schritt = mh * 0.55;
+  if (hose) { const xm = Math.round(mitte / sx); for (let y = mh - 1; y > 0; y--) if (hose[y * mb + xm]) { schritt = y; break; } }
+
+  // Regel O1/O2: Saum auf der Bühne
+  const f = (koerperFig * FLACH_ZU_VORN) / koerperFoto;
+  const schulter = tO * sy;
+  const saum = Math.min(schulter + L * f, schritt * sy - AH * 0.012);
+  const platzSaum = tU * sy;
+  if (saum < platzSaum + AH * 0.01) return null;
+
+  // Verlängerung zeichnen: ab etwas über dem Platzhalter-Saum bis zum gemessenen Saum, Breite aus dem Foto
+  const um = leinwand(AW, AH), ug = um.getContext('2d', { willReadFrequently: true });
+  ug.fillStyle = '#000';
+  // Körper der Figur je Zeile (Platzhalter-Top + Shorts, ohne Arme): Das Oberteil bedeckt ihn immer ganz
+  const koerper = new Uint8Array(mb * mh);
+  for (const k of ['Upper-clothes', 'Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < koerper.length; i++) if (m[i]) koerper[i] = 1; }
+  for (let Y = Math.round(schulter + (platzSaum - schulter) * 0.55); Y <= saum; Y++) {
+    const yp = Math.min(fu, Math.round(fo + (Y - schulter) / f));
+    const [l, r] = spanne(fm, fw, yp);
+    let links = l < 0 ? mitte : mitte - ((r - l) * f) / FLACH_ZU_VORN / 2, rechts = l < 0 ? mitte : mitte + ((r - l) * f) / FLACH_ZU_VORN / 2;
+    const [kl, kr] = spanne(koerper, mb, Math.min(mh - 1, Math.round(Y / sy)));
+    if (kl >= 0) { links = Math.min(links, kl * sx - 3); rechts = Math.max(rechts, (kr + 1) * sx + 3); }
+    if (rechts > links) ug.fillRect(links, Y, rechts - links, 1.5);
+  }
+  // glätten
+  const glatt = leinwand(AW, AH), gg = glatt.getContext('2d', { willReadFrequently: true });
+  gg.filter = 'blur(3px)'; gg.drawImage(um, 0, 0); gg.filter = 'none';
+  const a = gg.getImageData(0, 0, AW, AH);
+  const [r0, g0, b0] = schnitt.farbe;
+  for (let i = 0; i < AW * AH; i++) {
+    const an = a.data[i * 4 + 3] > 128;
+    const licht = 1.04 - 0.08 * Math.min(1, Math.max(0, (Math.floor(i / AW) - platzSaum) / Math.max(1, saum - platzSaum)));
+    a.data[i * 4] = Math.min(255, r0 * licht); a.data[i * 4 + 1] = Math.min(255, g0 * licht); a.data[i * 4 + 2] = Math.min(255, b0 * licht);
+    a.data[i * 4 + 3] = an ? 255 : 0;
+  }
+  gg.putImageData(a, 0, 0);
+
+  const bild = await bildLaden(figur.url);
+  const c = leinwand(AW, AH), g2 = c.getContext('2d');
+  g2.drawImage(bild, 0, 0, AW, AH);
+  g2.filter = 'blur(0.8px)'; g2.drawImage(glatt, 0, 0); g2.filter = 'none';
+  // Test O5: Shorts unterhalb des Saums hell machen, damit die KI Oberteil und Hose klar unterscheidet
+  if (kontrast) {
+    const sh = leinwand(mb, mh), shg = sh.getContext('2d');
+    const sd = shg.createImageData(mb, mh);
+    for (const k of ['Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i] && Math.floor(i / mb) * sy > saum) { sd.data[i * 4] = 205; sd.data[i * 4 + 1] = 200; sd.data[i * 4 + 2] = 192; sd.data[i * 4 + 3] = 255; } }
+    shg.putImageData(sd, 0, 0);
+    g2.filter = 'blur(1px)'; g2.drawImage(sh, 0, 0, AW, AH); g2.filter = 'none';
+  }
+  // Regel O3: Arme und Hände wieder nach vorn
+  const arme = leinwand(mb, mh), ag = arme.getContext('2d');
+  const ad = ag.createImageData(mb, mh);
+  for (const k of ['Left-arm', 'Right-arm']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i]) ad.data[i * 4 + 3] = 255; }
+  ag.putImageData(ad, 0, 0);
+  const vorn = leinwand(AW, AH), vg = vorn.getContext('2d');
+  vg.drawImage(bild, 0, 0, AW, AH);
+  vg.globalCompositeOperation = 'destination-in';
+  vg.filter = 'blur(1px)'; vg.drawImage(arme, 0, 0, AW, AH);
+  g2.drawImage(vorn, 0, 0);
+  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { saum: saum / AH, verhaeltnis: L / koerperFoto } };
+}
