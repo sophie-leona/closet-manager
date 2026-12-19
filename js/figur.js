@@ -41,9 +41,9 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
     const e = ebeneVon(teil);
     if (e) {
       bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${reihe.ebene + 1}">`;
-      // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung
+      // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
-      if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:1">`;
+      if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0}">`;
       // Hände, die über dem Teil liegen: über aller Kleidung, ohne Farbangleich
       const hd = e.haende;
       if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:9">`;

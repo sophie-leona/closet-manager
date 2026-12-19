@@ -23,8 +23,10 @@ export const AW = 768, AH = 1152;
 // Hosenbeinen die nackten Beine der Figur statt Hintergrund. Die Anprobe-KI hat dort das Richtige gemalt.
 const OBEN = ['Upper-clothes', 'Dress'], UNTEN = ['Pants', 'Skirt', 'Belt', 'Left-leg', 'Right-leg'];
 const ART = {
-  oberteile: { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
-  jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
+  // Oberteile: Die KI malt oft auch die Platzhalter-Shorts neu (z. B. höher, ohne Bauchstreifen). Darum gehören die
+  // Shorts mit zur Füllung, sonst entsteht ohne Hose ein Bruch unter dem Saum. Diese Füllung liegt unter der der Hose.
+  oberteile: { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: [...OBEN, 'Pants', 'Skirt', 'Belt'] },
+  jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: [...OBEN, 'Pants', 'Skirt', 'Belt'] },
   // frei: segmentation_free der Anprobe-KI. Getestet 18.12.: false macht Hosen noch enger und lässt Reste
   // der alten Kleidung stehen, deshalb überall true.
   // haende: Hände, die über dem Teil liegen, gehören mit in die Ebene (siehe Regel unten)
@@ -334,6 +336,8 @@ function fuellungAus(bild, platzhalter, klassen) {
   const { masken, breite, hoehe } = platzhalter;
   const m = new Uint8Array(breite * hoehe);
   for (const name of klassen) { const mk = masken[name]; if (mk) for (let i = 0; i < m.length; i++) if (mk[i]) m[i] = 1; }
+  // Lücken zwischen den Bereichen schließen (z. B. der Bauchstreifen zwischen Platzhalter-Top und -Shorts)
+  lueckenSchliessen(m, breite, hoehe, Math.max(3, Math.round(breite / 50)));
   // um 3 Pixel ausdehnen, damit kein dunkler Saum der alten Kleidung bleibt
   let rand = m;
   for (let schritt = 0; schritt < 3; schritt++) {
