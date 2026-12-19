@@ -3,6 +3,8 @@
 //   2. Jedes Teil wird EINMAL von der Anprobe-KI (FASHN VTON 1.5, Hugging Face) an dir angezogen.
 //   3. Aus dem Ergebnis schneidet die Kleidungs-KI im Browser nur das Teil aus und speichert es als Ebene.
 //   4. Beim Swipen werden nur noch fertige Ebenen übereinandergelegt: Foto → Hose → Oberteil → Schuhe. Das geht sofort.
+//   5. Automatisch für jedes Foto: Figur vermessen und Hautfüllung zwischen Oberteil und Unterteil (haut.js),
+//      Schuhe an Füße und Beine anpassen (schuhe.js).
 // Gesicht, Haare, Haut und Licht kommen immer aus deinem Originalfoto, deshalb passen alle Ebenen genau zusammen.
 import { metaLesen, metaSchreiben } from './speicher.js';
 import { speichere } from './speicher.js';
@@ -13,6 +15,7 @@ import { app } from './zustand.js';
 import { hosenLeitbild, oberteilLeitbild, aermelAnlegen } from './leitbild.js';
 import { lokalVerfuegbar, lokalAnprobieren } from './lokal.js';
 import { steckbriefSichern } from './steckbrief.js';
+import { figurVermessen } from './haut.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
 export const AW = 768, AH = 1152;
@@ -109,6 +112,8 @@ export async function avatarSetzen(datei) {
   try { fuesse = await fuesseFinden(url); } catch (e) { console.warn('Füße nicht gefunden', e); }
   avatar = { id: Date.now().toString(36), url, fuesse };
   await metaSchreiben('avatar', avatar);
+  // fester Schritt: Figur vermessen (Körperform, Hautton, Oberkante der Unterteile) für die Hautfüllung (haut.js)
+  figurVermessen(avatar);
   return avatar;
 }
 
@@ -623,6 +628,8 @@ export async function saumMessen(ebene) {
 }
 
 export async function alteEbenenAngleichen(teile) {
+  // fester Schritt für jedes Foto: Figur vermessen (haut.js); ältere Figuren werden hier nachgemessen
+  if (avatar && !avatar.koerper) await figurVermessen(avatar);
   // Regel S7: Oberkante der Platzhalter-Shorts der Figur einmal messen (Bezug für die Bundhöhe)
   if (avatar && avatar.shortsOben == null) {
     try {
