@@ -552,7 +552,7 @@ h1.klein { font-size: 20px; }
 .avatar-figur .puppe { object-fit: fill; }
 .avatar-figur .av-ebene { position: absolute; pointer-events: none; }
 .avatar-figur .av-schuhe { position: absolute; pointer-events: none; }
-.avatar-figur .av-schuhe img { width: 100%; height: 100%; object-fit: contain; object-position: center bottom; }
+.avatar-figur .av-schuhe img { display: block; width: 100%; height: auto; }
 .avatar-figur .av-fehlt { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 .avatar-figur .av-fehlt img { max-width: 46%; max-height: 62%; object-fit: contain; opacity: .9; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
 .avatar-figur .av-fehlt span { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: rgba(255, 255, 255, .85); color: var(--schrift-leise); }

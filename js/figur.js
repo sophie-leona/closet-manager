@@ -67,8 +67,11 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:9">`;
     } else if (reihe.id === 'schuhe' && av.fuesse) {
       // Schuhe zieht die KI nicht an: das freigestellte Paar steht an den Füßen
-      const f = av.fuesse, b = Math.min(70, f.b * 1.35), h = b * 0.45;
-      bilder += `<div class="av-schuhe${anim}" style="left:${f.x + f.b / 2 - b / 2}%;top:${f.y - h * 0.92}%;width:${b}%;height:${h}%"><img src="${teil.bild}" alt="" draggable="false"></div>`;
+      // Breite aus der Fußspanne, Höhe ergibt sich aus dem Bild (Stiefel gehen so von selbst bis zum Knie).
+      // Unterkante = Sohle knapp unter den Füßen. Ebene 2: über Haut und Füßen, unter der Hose (z 3),
+      // damit lange Hosen über den Schuh fallen und nur die Spitze herausschaut.
+      const f = av.fuesse, b = Math.min(45, f.b * 1.8);
+      bilder += `<div class="av-schuhe${anim}" style="left:${f.x + f.b / 2 - b / 2}%;bottom:${100 - f.y - 0.8}%;width:${b}%;z-index:2"><img src="${teil.bild}" alt="" draggable="false"></div>`;
     } else if (interaktiv && avatarKannAnziehen(teil.kategorie)) {
       // noch nicht an dir angezogen: kleines Vorschaubild mit Hinweis
       const laeuft = avatarStatus(teil.id);
