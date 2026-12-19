@@ -9,7 +9,9 @@
 //      Licht von oben. Keine Nähte, Taschen oder Falten, alle Details kommen aus dem Kleidungsfoto.
 //   2. Glatte Kanten: Der Umriss wird geglättet und symmetrisch gemacht (keine Knitter-Dellen vom Flachlegen).
 //   3. Hände und Arme bleiben oben: Was die Figur vor der Hose hat (Hände, Arme), wird wieder darübergelegt.
-//   4. Nicht länger als bis zum Boden: Lange Hosen enden kurz über den Zehen, die Füße bleiben sichtbar.
+//   4. Lange Hosen gehen immer bis zum Boden: Der Saum liegt über dem Fuß, nur die Zehen (bzw. die Schuhspitzen)
+//      schauen heraus. Flach gelegt wirken weite Hosen oft kürzer, darum wird die Länge nicht aus dem Foto
+//      übernommen, sondern auf den Boden gestreckt. Kurze Hosen (Shorts, 3/4) behalten ihre gemessene Länge.
 //   6. Beine hängen gerade: Flach gelegt liegen die Hosenbeine gespreizt. Jedes Bein behält seine Breite,
 //      wird aber vom Schritt aus zu den Füßen der Figur hin ausgerichtet (wie beim Stehen).
 //   7. Zwei Beine, kein Rock: Die Beine überlappen sich nie (zwei Stoffröhren können nur aneinanderliegen),
@@ -53,6 +55,11 @@ export async function schnittMessen(teilBild) {
   };
 }
 
+// Ab diesem Verhältnis Länge : Bundbreite gilt eine Hose als lang (Shorts ≈ 0,7, 3/4-Hosen ≈ 1,6, lange ≥ 2).
+const LANG_AB = 1.9;
+// Wie weit der Saum langer Hosen über der Fußsohle endet (in % der Bildhöhe): deckt den Fuß, Zehen bleiben frei.
+const SAUM_UEBER_SOHLE = 1.3;
+
 // Baut das Leitbild: Figur + schlichter Hosen-Umriss in der echten Weite. Liefert eine JPEG-Daten-URL.
 export async function hosenLeitbild(teil, figur = avatarDaten()) {
   const schnitt = await schnittMessen(teil.bild);
@@ -74,9 +81,12 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
 
   // Hose so skalieren, dass ihr Bund so breit ist wie die Hüfte der Figur
   const f = hueftBreite / schnitt.bund;
-  // Regel 4: höchstens bis kurz über die Zehen
+  // Regel 4: lange Hosen bis zum Boden, Zehen schauen heraus
   const fu = figur.fuesse || { x: 43, b: 14, y: 95 };
-  const boden = ((fu.y - 2.5) / 100) * AH;
+  const lang = schnitt.laenge / schnitt.bund >= LANG_AB;
+  const saumBoden = ((fu.y - SAUM_UEBER_SOHLE) / 100) * AH;
+  const fy = lang ? (saumBoden - bundY) / (schnitt.unten - schnitt.oben) : f;
+  const boden = lang ? saumBoden + fy : ((fu.y - 2.5) / 100) * AH;
   const fussL = ((fu.x + fu.b * 0.25) / 100) * AW, fussR = ((fu.x + fu.b * 0.75) / 100) * AW;
 
   // Regel 6: Zeile für Zeile neu aufbauen. Über dem Schritt mittig, darunter zwei Beine zu den Füßen hin.
@@ -101,13 +111,13 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
   const um = leinwand(AW, AH), ug = um.getContext('2d', { willReadFrequently: true });
   ug.fillStyle = '#000';
   for (let y = so; y <= su; y++) {
-    const Y = bundY + (y - so) * f;
+    const Y = bundY + (y - so) * fy;
     if (Y > boden) break;
     const teile = stuecke(y);
     if (!teile.length) continue;
     if (y < schritt || teile.length < 2) {
       const l = teile[0][0], r = teile.at(-1)[1];
-      ug.fillRect(hueftMitte + (l - mitteFoto) * f, Y, (r - l + 1) * f, f + 1);
+      ug.fillRect(hueftMitte + (l - mitteFoto) * f, Y, (r - l + 1) * f, fy + 1);
     } else {
       const t = Math.min(1, (y - schritt) / Math.max(1, su - schritt));
       const [a, b] = [teile[0], teile.at(-1)];
@@ -117,8 +127,8 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
       const spalt = AW * (0.004 + 0.018 * t);
       const noetig = (wl + wr) / 2 + spalt;
       if (cr - cl < noetig) { const m = (cl + cr) / 2; cl = m - noetig / 2; cr = m + noetig / 2; }
-      ug.fillRect(cl - wl / 2, Y, wl, f + 1);
-      ug.fillRect(cr - wr / 2, Y, wr, f + 1);
+      ug.fillRect(cl - wl / 2, Y, wl, fy + 1);
+      ug.fillRect(cr - wr / 2, Y, wr, fy + 1);
     }
   }
 
@@ -194,5 +204,5 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
   og.drawImage(arme, 0, 0, AW, AH);
   g2.drawImage(oben, 0, 0);
 
-  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { weite: schnitt.weite, laenge: schnitt.laenge * f / AH } };
+  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { weite: schnitt.weite, laenge: schnitt.laenge * fy / AH, lang } };
 }
