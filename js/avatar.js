@@ -27,8 +27,9 @@ const ART = {
   jacken:    { fashn: 'tops',       teile: ['Upper-clothes', 'Dress', 'Scarf'], platzhalter: OBEN },
   // frei: segmentation_free der Anprobe-KI. Getestet 18.12.: false macht Hosen noch enger und lässt Reste
   // der alten Kleidung stehen, deshalb überall true.
-  hosen:     { fashn: 'bottoms',    teile: ['Pants', 'Skirt', 'Belt'], platzhalter: UNTEN },
-  kleider:   { fashn: 'one-pieces', teile: ['Dress', 'Upper-clothes', 'Skirt', 'Pants', 'Belt'], platzhalter: [...OBEN, ...UNTEN] },
+  // haende: Hände, die über dem Teil liegen, gehören mit in die Ebene (siehe Regel unten)
+  hosen:     { fashn: 'bottoms',    teile: ['Pants', 'Skirt', 'Belt'], platzhalter: UNTEN, haende: true },
+  kleider:   { fashn: 'one-pieces', teile: ['Dress', 'Upper-clothes', 'Skirt', 'Pants', 'Belt'], platzhalter: [...OBEN, ...UNTEN], haende: true },
 };
 export const avatarKannAnziehen = (kategorie) => !!ART[kategorie];
 
@@ -201,6 +202,34 @@ export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null) {
     // Maske: alle Bereiche, die zum Teil gehören, einen Pixel ausgedehnt (kein heller Saum)
     const m = new Uint8Array(breite * hoehe);
     for (const name of art.teile) { const mk = masken[name]; if (mk) for (let i = 0; i < m.length; i++) if (mk[i]) m[i] = 1; }
+    // Regel Hände: Hängen die Arme neben dem Körper, liegen die Hände oft über der Hose. Die Hosen-Ebene hätte dort
+    // ein Loch in Handform, und weil die Hose breiter ist als der Körper der Figur, schiene daneben der weiße
+    // Hintergrund durch (Delle). Darum:
+    //   – Arme und Hände unterhalb des Bunds werden so, wie die Anprobe-KI sie gemalt hat, eine eigene Ebene
+    //     „haende“. Sie liegt über aller Kleidung und bekommt keinen Farbangleich (sonst würden die Hände blau).
+    //   – Lücken zwischen Hand und Stoff werden geschlossen und gehören zur Hose.
+    //   – Der Bund ist die erste Zeile mit nennenswert Stoff (einzelne Fehlpixel weiter oben zählen nicht,
+    //     sonst entstünden Doppel-Arme neben dem Oberteil).
+    let haende = null;
+    if (art.haende) {
+      let bund = -1;
+      for (let y = 0; y < hoehe && bund < 0; y++) {
+        let n = 0; for (let x = 0; x < breite; x++) n += m[y * breite + x];
+        if (n > breite * 0.05) bund = y;
+      }
+      if (bund >= 0) {
+        const hand = new Uint8Array(m.length);
+        for (const name of ['Left-arm', 'Right-arm']) {
+          const mk = masken[name]; if (!mk) continue;
+          for (let i = (bund + 2) * breite; i < m.length; i++) if (mk[i]) hand[i] = 1;
+        }
+        const alles = new Uint8Array(m);
+        for (let i = 0; i < m.length; i++) if (hand[i]) alles[i] = 1;
+        lueckenSchliessen(alles, breite, hoehe, Math.max(2, Math.round(breite / 150)));
+        for (let i = 0; i < m.length; i++) m[i] = alles[i] && !hand[i] ? 1 : 0;
+        haende = ausMaske(bild, hand, breite, hoehe, 1, 1.0);
+      }
+    }
     const gross = new Uint8Array(m);
     for (let y = 1; y < hoehe - 1; y++) for (let x = 1; x < breite - 1; x++) {
       const i = y * breite + x;
@@ -230,10 +259,60 @@ export async function ebeneAusErgebnis(blob, kategorie, platzhalter = null) {
     const z = leinwand(W, H);
     z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
     const fuellung = platzhalter ? fuellungAus(bild, platzhalter, art.platzhalter) : null;
-    return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100, fuellung };
+    return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100, fuellung, haende };
   } finally {
     URL.revokeObjectURL(adresse);
   }
+}
+
+// Einen Bereich (Maske in Erkennungsgröße) aus dem Bild ausschneiden: um `ausdehnen` Pixel größer, Kante weich
+function ausMaske(bild, maske, breite, hoehe, ausdehnen = 0, weich = 1.2) {
+  let m = maske;
+  for (let k = 0; k < ausdehnen; k++) {
+    const neu = new Uint8Array(m);
+    for (let y = 1; y < hoehe - 1; y++) for (let x = 1; x < breite - 1; x++) {
+      const i = y * breite + x;
+      if (!m[i] && (m[i - 1] || m[i + 1] || m[i - breite] || m[i + breite])) neu[i] = 1;
+    }
+    m = neu;
+  }
+  let x0 = breite, y0 = hoehe, x1 = -1, y1 = -1;
+  for (let y = 0; y < hoehe; y++) for (let x = 0; x < breite; x++) if (m[y * breite + x]) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return null;
+  const mc = leinwand(breite, hoehe), mg = mc.getContext('2d');
+  const md = mg.createImageData(breite, hoehe);
+  for (let i = 0; i < m.length; i++) md.data[i * 4 + 3] = m[i] ? 255 : 0;
+  mg.putImageData(md, 0, 0);
+  const c = leinwand(AW, AH), g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(bild, 0, 0, AW, AH);
+  g.globalCompositeOperation = 'destination-in';
+  g.filter = `blur(${weich}px)`;
+  g.drawImage(mc, 0, 0, AW, AH);
+  const sx = AW / breite, sy = AH / hoehe, r = 3;
+  const X = Math.max(0, Math.floor(x0 * sx) - r), Y = Math.max(0, Math.floor(y0 * sy) - r);
+  const W = Math.min(AW, Math.ceil((x1 + 1) * sx) + r) - X, H = Math.min(AH, Math.ceil((y1 + 1) * sy) + r) - Y;
+  const z = leinwand(W, H);
+  z.getContext('2d').drawImage(c, X, Y, W, H, 0, 0, W, H);
+  return { url: z.toDataURL('image/png'), x: (X / AW) * 100, y: (Y / AH) * 100, b: (W / AW) * 100, h: (H / AH) * 100 };
+}
+
+// Kleine Lücken in einer Maske schließen (ausdehnen, dann wieder schrumpfen), r = Radius in Pixeln
+function lueckenSchliessen(m, b, h, r) {
+  const schritt = (quelle, wert) => {
+    const ziel = new Uint8Array(quelle);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < b - 1; x++) {
+      const i = y * b + x;
+      if (quelle[i] !== wert && (quelle[i - 1] === wert || quelle[i + 1] === wert || quelle[i - b] === wert || quelle[i + b] === wert)) ziel[i] = wert;
+    }
+    return ziel;
+  };
+  let a = m;
+  for (let k = 0; k < r; k++) a = schritt(a, 1);
+  for (let k = 0; k < r; k++) a = schritt(a, 0);
+  m.set(a);
 }
 
 // ---------- Hautfüllung ----------
