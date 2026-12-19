@@ -3,7 +3,7 @@
 import { REIHEN, KLEID_ZONE, PUPPE, AVATAR_ZONEN } from './einstellungen.js';
 import { teilMitId, app } from './zustand.js';
 import { kannAnziehen, ebenenFuer, ebenenSofort } from './anziehen.js';
-import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, bauchHaut, AW, AH } from './avatar.js';
+import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
 
 export const istKleid = (teil) => teil?.kategorie === 'kleider';
 
@@ -41,6 +41,100 @@ function haendeUnterOberteil(hd, oben) {
     handCache.set(k, { url: c.toDataURL('image/png'), x: 0, y: 0, b: 100, h: 100 });
     app.neuZeichnen?.();
   })().catch((f) => console.warn('Hände bleiben', f));
+  return null;
+}
+
+// Regel S8 v2 (19.12.): Bauch zwischen Oberteil-Saum und tiefer gesetztem Bund.
+// Die echte Haut dafür hat die KI bei der Anprobe des OBERTEILS gemalt (in dessen Hautfüllung): unter dem Saum
+// Bauch mit Nabel, darunter die Taille der Platzhalter-Shorts. Dieser Hautstreifen wird senkrecht bis zum neuen Bund
+// gestreckt. (v1 mit künstlicher Haut aus den Oberschenkeln sah unecht aus: Streifen in der Mitte, falscher Ton.)
+const bauchCache = new Map();
+function bauchAusOberteil(oben, bund) {
+  const f = oben.fuellung;
+  if (!f) return null;
+  const saum = oben.saum ?? oben.y + oben.h;
+  const k = f.url.length + ':' + f.url.slice(-40) + '|' + saum.toFixed(2) + '|' + bund.toFixed(2);
+  if (bauchCache.has(k)) return bauchCache.get(k);
+  bauchCache.set(k, null);
+  (async () => {
+    const i = await bildLaden(f.url);
+    const c = document.createElement('canvas'); c.width = AW; c.height = AH;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(i, f.x / 100 * AW, f.y / 100 * AH, f.b / 100 * AW, f.h / 100 * AH);
+    const zeile = (p) => Math.max(0, Math.min(AH - 1, Math.round(p / 100 * AH)));
+    const img = g.getImageData(0, 0, AW, AH), d = img.data;
+    const haut = (j) => d[j + 3] > 200 && d[j] >= 70 && d[j] <= 250 && d[j] > d[j + 1] && d[j + 1] > d[j + 2] && d[j] - d[j + 2] >= 20;
+    // Suchfenster: vom Saum bis knapp unter die Taille der Platzhalter-Shorts (darunter malt die KI nie Haut)
+    const yA = zeile(saum - 1.5), yB = zeile(Math.min(bund, (avatarDaten().shortsOben ?? bund) + 0.8));
+    const ziel = zeile(bund + 1.5);
+    const x0 = Math.max(0, Math.floor(f.x / 100 * AW)), x1 = Math.min(AW - 1, Math.ceil((f.x + f.b) / 100 * AW));
+    // je Spalte: tiefste echte Hautzeile (2 Zeilen Abstand zum Schatten des Bunds) und ihr Farbton
+    const tief = new Array(AW).fill(null), ton = new Array(AW).fill(null);
+    for (let x = x0; x <= x1; x++) {
+      let y = -1;
+      for (let yy = yB; yy >= yA; yy--) if (haut((yy * AW + x) * 4)) { y = yy; break; }
+      if (y < 0) continue;
+      // Ton: die kräftigste Hautzeile der Spalte (nicht der graue Übergang am Saum oder der Schatten am Bund)
+      let best = -1, bj = -1;
+      for (let yy = yA; yy <= y; yy++) { const j = (yy * AW + x) * 4; if (haut(j) && d[j] - d[j + 2] > best) { best = d[j] - d[j + 2]; bj = j; } }
+      tief[x] = Math.max(yA, y - 2); ton[x] = [d[bj], d[bj + 1], d[bj + 2]];
+    }
+    const da = []; for (let x = x0; x <= x1; x++) if (ton[x]) da.push(x);
+    if (da.length < 10) return;
+    let l = da[0], r = da[da.length - 1];
+    // Lücken überbrücken und quer glätten (sonst Streifen)
+    for (let x = l; x <= r; x++) if (!ton[x]) {
+      let a = x - 1; while (!ton[a]) a--;
+      let z = x + 1; while (!ton[z]) z++;
+      const t = (x - a) / (z - a);
+      ton[x] = ton[a].map((v, k) => v + (ton[z][k] - v) * t); tief[x] = Math.round(tief[a] + (tief[z] - tief[a]) * t);
+    }
+    const glatt = (arr, w) => arr.map((_, x) => { if (x < l || x > r) return null; let s = null, n = 0; for (let k = Math.max(l, x - w); k <= Math.min(r, x + w); k++) { const v = arr[k]; s = s ? (Array.isArray(v) ? s.map((q, j) => q + v[j]) : s + v) : v; n++; } return Array.isArray(s) ? s.map((q) => q / n) : s / n; });
+    let tonG = glatt(ton, 8), tiefG = glatt(tief, 8);
+    // auf die ganze Körperbreite ausdehnen (Breite der Füllung an der Taille), Seiten etwas dunkler
+    const zb = zeile(Math.min(bund, (avatarDaten().shortsOben ?? bund) + 1.5));
+    let tl = -1, tr = -1;
+    for (let x = x0; x <= x1; x++) if (d[(zb * AW + x) * 4 + 3] > 128) { if (tl < 0) tl = x; tr = x; }
+    if (tl >= 0 && tl < l) { for (let x = tl; x < l; x++) { const t = 0.86 + 0.14 * (x - tl) / (l - tl); tonG[x] = tonG[l].map((v) => v * t); tiefG[x] = tiefG[l]; } l = tl; }
+    if (tr > r) { for (let x = r + 1; x <= tr; x++) { const t = 0.86 + 0.14 * (tr - x) / (tr - r); tonG[x] = tonG[r].map((v) => v * t); tiefG[x] = tiefG[r]; } r = tr; }
+    // Der Hautstreifen unter einem Saum liegt im Schatten (zu dunkel, grau). Helligkeit und Farbe deshalb von den
+    // beleuchteten Oberschenkeln der Figur (Zeile 55 %), quer gewölbt: Mitte hell, Seiten dunkler wie ein Körper.
+    const foto = await bildLaden(avatarDaten().url);
+    const fc = document.createElement('canvas'); fc.width = AW; fc.height = 1; const fg = fc.getContext('2d', { willReadFrequently: true });
+    fg.drawImage(foto, 0, zeile(55), AW, 1, 0, 0, AW, 1);
+    const fd = fg.getImageData(0, 0, AW, 1).data, proben = [];
+    for (let x = 0; x < AW; x++) { const j = x * 4; if (fd[j] > fd[j + 1] && fd[j + 1] > fd[j + 2] && fd[j] - fd[j + 2] >= 25 && fd[j] < 245) proben.push([fd[j], fd[j + 1], fd[j + 2]]); }
+    proben.sort((a, z) => (z[0] + z[1] + z[2]) - (a[0] + a[1] + a[2]));
+    const hell = proben.slice(0, Math.max(1, Math.round(proben.length * 0.4)));
+    const licht = hell.length ? [0, 1, 2].map((k) => hell.reduce((q, v) => q + v[k], 0) / hell.length) : null;
+    if (licht) {
+      const m = (l + r) / 2, hb = (r - l) / 2;
+      // Übergang: oben echter Ton der Spalte, nach 40 % der Strecke ganz der Oberschenkel-Ton mit Wölbung
+      for (let x = l; x <= r; x++) {
+        const w = 0.78 + 0.22 * Math.cos(Math.min(1, Math.abs(x - m) / hb) * Math.PI / 2);
+        tonG[x] = { oben: tonG[x], unten: licht.map((v) => v * w) };
+      }
+    }
+    // unterhalb der echten Haut je Spalte mit ihrem eigenen Ton weiter, zum Bund hin leicht dunkler, feines Korn
+    for (let x = l; x <= r; x++) {
+      const y0 = Math.round(tiefG[x]), tn = tonG[x], o = tn.oben ?? tn, u = tn.unten ?? tn;
+      for (let y = y0 + 1; y <= ziel; y++) {
+        const j = (y * AW + x) * 4;
+        const t = (y - y0) / Math.max(1, ziel - y0), mix = Math.min(1, t / 0.4), k = 1 - 0.08 * t, rausch = (Math.random() - 0.5) * 3;
+        for (let c2 = 0; c2 < 3; c2++) d[j + c2] = (o[c2] + (u[c2] - o[c2]) * mix) * k + rausch;
+        d[j + 3] = 255;
+      }
+    }
+    // außerhalb der Hautspalten nichts zeigen (dort läge die von der KI gemalte Shorts)
+    for (let y = yA; y <= ziel; y++) for (let x = 0; x < AW; x++) if (x < l || x > r) d[(y * AW + x) * 4 + 3] = 0;
+    // an den Seiten weich auslaufen
+    for (let y = yA; y <= ziel; y++) for (let x = l; x <= r; x++) {
+      const rand = Math.min(x - l, r - x); if (rand < 6) d[(y * AW + x) * 4 + 3] *= rand / 6;
+    }
+    g.putImageData(img, 0, 0);
+    bauchCache.set(k, { url: c.toDataURL('image/png'), von: saum - 1.5, bis: bund + 1.5 });
+    app.neuZeichnen?.();
+  })().catch((x) => console.warn('Bauch fehlt', x));
   return null;
 }
 
@@ -87,12 +181,8 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0};${reihe.id === 'hose' ? ueberSaum(f) : ''}">`;
       // Regel S8: Bauchhaut zwischen Oberteil-Saum und tiefer gesetztem Bund (über der Füllung, unter Hose und Oberteil)
       const obenFuerBauch = reihe.id === 'hose' && !kleid ? ebeneVon(teilMitId(auswahl.oben)) : null;
-      const bauch = obenFuerBauch && e.tief ? bauchHaut() : null;
-      if (bauch) {
-        const von = gesteckt ? e.y : (obenFuerBauch.saum ?? obenFuerBauch.y + obenFuerBauch.h) - 1.2;
-        const bis = e.y + 1.5;
-        if (bis > von) bilder += `<img class="av-ebene${anim}" src="${bauch.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:1;clip-path:inset(${von}% 0 ${100 - bis}% 0)">`;
-      }
+      const bauch = obenFuerBauch && e.tief && !gesteckt ? bauchAusOberteil(obenFuerBauch, e.y) : null;
+      if (bauch) bilder += `<img class="av-ebene${anim}" src="${bauch.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:1;clip-path:inset(${bauch.von}% 0 ${100 - bauch.bis}% 0)">`;
       // Hände, die über dem Teil liegen: über aller Kleidung, ohne Farbangleich
       let hd = e.haende;
       const obenTeilE = !kleid && reihe.id === 'hose' ? ebeneVon(teilMitId(auswahl.oben)) : null;
