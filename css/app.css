@@ -344,7 +344,8 @@ h1.klein { font-size: 20px; }
   border: 1.5px solid var(--linie);
   border-radius: var(--rundung);
 }
-.detail-bild img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.detail-bild { flex-shrink: 0; overflow: hidden; }
+.detail-bild img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .angaben { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .angaben div { padding: 10px 14px; background: var(--flaeche); border-radius: 12px; }
 .angaben dt { font-size: 13px; color: var(--schrift-leise); }
@@ -558,3 +559,17 @@ h1.klein { font-size: 20px; }
 .einstellung-avatar { display: flex; gap: 12px; align-items: center; margin: 6px 0 10px; }
 .einstellung-avatar img { width: 64px; height: 96px; object-fit: cover; border-radius: 8px; background: #eee; }
 .einstellung-avatar .spalte { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+
+/* Schnitt-Steckbrief (19.12.): gemessene Merkmale als antippbare Chips */
+.steckbrief { margin: 14px 0 4px; text-align: left; width: 100%; }
+.steckbrief-titel { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.steckbrief-titel span { font-weight: 400; color: var(--schrift-2, #666); }
+.steckbrief-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.steckbrief-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 44px;
+  padding: 6px 14px; border: 1.5px solid var(--rand, #ddd); border-radius: 14px; background: var(--flaeche, #f4f4f4);
+  font: inherit; font-size: 15px; font-weight: 600; color: inherit; cursor: pointer; }
+.steckbrief-chip small { font-size: 11px; font-weight: 500; color: var(--schrift-2, #666); text-transform: uppercase; letter-spacing: .04em; }
+.steckbrief-chip.geaendert { border-color: currentColor; background: transparent; }
+.steckbrief-chip:active { transform: scale(.97); }
+.steckbrief .knopf { margin-top: 12px; }
+.steckbrief-hinweis { margin: 6px 0 0; font-size: 13px; color: var(--schrift-2, #666); }

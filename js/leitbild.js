@@ -21,6 +21,18 @@
 //   5. Reste fallen nicht auf: Weil die Fläche die Farbe der Hose hat, verschwindet ein übrig gebliebener
 //      Rand im Ergebnis, statt als graue Kante zu stehen.
 import { AW, AH, platzhalterMasken, avatarDaten } from './avatar.js';
+import { wert, korrigiert } from './steckbrief.js';
+
+// Regel S (Schnitt-Steckbrief, 19.12.): Der beim Einlesen gemessene und ggf. per Chip korrigierte Steckbrief steuert
+// das Leitbild. Bundhöhe gilt immer. Weite und Länge folgen der Messung aus dem Foto; nur wenn die Person einen
+// Wert umgetippt hat, wird um das Verhältnis Soll/Gemessen umgerechnet (die Messung bleibt die Grundlage).
+const BUND_HOEHE = { high: -0.03, mid: 0, low: 0.025 };          // Verschiebung des Bunds in Bühnenhöhe
+const BEIN_WEITE = { skinny: 0.75, gerade: 0.9, weit: 1.1, ausgestellt: 1.1, baggy: 1.25 };
+const TOP_LAENGE = { crop: 0.75, normal: 1, lang: 1.25 };
+const TOP_WEITE = { eng: 0.95, normal: 1, oversized: 1.18 };
+const AERMEL_LAENGE = { ohne: 0, kurz: 0.07, halb: 0.14, lang: 0.3 };  // getragen, in Bühnenhöhe
+const umrechnen = (teil, merkmal, tabelle) => korrigiert(teil, merkmal)
+  ? (tabelle[wert(teil, merkmal)] ?? 1) / (tabelle[teil.steckbrief.gemessen[merkmal]] || 1) : 1;
 
 const bildLaden = (src) => new Promise((ok, fehler) => { const b = new Image(); b.onload = () => ok(b); b.onerror = fehler; b.src = src; });
 const leinwand = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -77,14 +89,18 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
   const messY = Math.min(mh - 1, sOben + Math.round(mh * 0.02));
   let hl = mb, hr = -1;
   for (let x = 0; x < mb; x++) if (shorts[messY * mb + x]) { hl = Math.min(hl, x); hr = Math.max(hr, x); }
-  const hueftBreite = (hr - hl) * sx, hueftMitte = ((hl + hr) / 2) * sx, bundY = sOben * sy;
+  const hueftBreite = (hr - hl) * sx, hueftMitte = ((hl + hr) / 2) * sx;
+  // Regel S1: Bundhöhe. High Waist sitzt höher (Richtung Bauchnabel), Low Waist tiefer auf der Hüfte
+  const bundY = sOben * sy + (BUND_HOEHE[wert(teil, 'bund')] ?? 0) * AH;
 
   // Hose so skalieren, dass ihr Bund so breit ist wie die Hüfte der Figur
   const f = hueftBreite / schnitt.bund;
   // Regel 4: lange Hosen bis zum Boden, Zehen schauen heraus
   const fu = figur.fuesse || { x: 43, b: 14, y: 95 };
-  const lang = schnitt.laenge / schnitt.bund >= LANG_AB;
-  const saumBoden = ((fu.y - SAUM_UEBER_SOHLE) / 100) * AH;
+  // Regel S3: Länge aus dem Steckbrief. Bodenlang = Regel 4; knöchellang endet über dem Fuß; kürzere nach Foto-Maßstab
+  const laengeW = wert(teil, 'laenge');
+  const lang = laengeW ? laengeW === 'boden' || laengeW === 'knoechel' : schnitt.laenge / schnitt.bund >= LANG_AB;
+  const saumBoden = ((fu.y - (laengeW === 'knoechel' ? 5 : SAUM_UEBER_SOHLE)) / 100) * AH;
   const fy = lang ? (saumBoden - bundY) / (schnitt.unten - schnitt.oben) : f;
   const boden = lang ? saumBoden + fy : ((fu.y - 2.5) / 100) * AH;
   const fussL = ((fu.x + fu.b * 0.25) / 100) * AW, fussR = ((fu.x + fu.b * 0.75) / 100) * AW;
@@ -106,8 +122,11 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
   const sc = stuecke(schritt);
   const mitteFoto = schnitt.bundMitte;
   // Beinmitten am Schritt (auf der Bühne) – von dort laufen sie zu den Füßen
-  const startL = hueftMitte + (((sc[0]?.[0] ?? 0) + (sc[0]?.[1] ?? 0)) / 2 - mitteFoto) * f;
-  const startR = hueftMitte + (((sc.at(-1)?.[0] ?? 0) + (sc.at(-1)?.[1] ?? 0)) / 2 - mitteFoto) * f;
+  const beinFaktor = umrechnen(teil, 'bein', BEIN_WEITE);
+  // Schmalere Beine rücken zur Mitte (sonst bleibt am Schritt eine Kerbe)
+  const startL = hueftMitte + (((sc[0]?.[0] ?? 0) + (sc[0]?.[1] ?? 0)) / 2 - mitteFoto) * f * Math.min(1, beinFaktor);
+  const startR = hueftMitte + (((sc.at(-1)?.[0] ?? 0) + (sc.at(-1)?.[1] ?? 0)) / 2 - mitteFoto) * f * Math.min(1, beinFaktor);
+
   const um = leinwand(AW, AH), ug = um.getContext('2d', { willReadFrequently: true });
   ug.fillStyle = '#000';
   for (let y = so; y <= su; y++) {
@@ -117,11 +136,17 @@ export async function hosenLeitbild(teil, figur = avatarDaten()) {
     if (!teile.length) continue;
     if (y < schritt || teile.length < 2) {
       const l = teile[0][0], r = teile.at(-1)[1];
-      ug.fillRect(hueftMitte + (l - mitteFoto) * f, Y, (r - l + 1) * f, fy + 1);
+      // Regel S2 auch über dem Schritt: zum Schritt hin in die neue Beinweite übergehen, nie schmaler als die Hüfte
+      const tl = Math.min(1, Math.max(0, (y - so) / Math.max(1, schritt - so)));
+      const breit = Math.max(Math.min(hueftBreite, (r - l + 1) * f), (r - l + 1) * f * (1 + (beinFaktor - 1) * tl));
+      const mx = hueftMitte + ((l + r) / 2 - mitteFoto) * f;
+      ug.fillRect(mx - breit / 2, Y, breit, fy + 1);
     } else {
       const t = Math.min(1, (y - schritt) / Math.max(1, su - schritt));
       const [a, b] = [teile[0], teile.at(-1)];
-      const wl = (a[1] - a[0] + 1) * f, wr = (b[1] - b[0] + 1) * f;
+      // Regel S2: umgetippte Beinform (ausgestellt: nach unten zunehmend weiter)
+      const kb = beinFaktor * (wert(teil, 'bein') === 'ausgestellt' && korrigiert(teil, 'bein') ? 0.8 + 0.4 * t : 1);
+      const wl = (a[1] - a[0] + 1) * f * kb, wr = (b[1] - b[0] + 1) * f * kb;
       let cl = startL + (fussL - startL) * t, cr = startR + (fussR - startR) * t;
       // Regel 7: nicht überlappen, höchstens aneinanderliegen, dazu ein Spalt
       const spalt = AW * (0.004 + 0.018 * t);
@@ -261,12 +286,14 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   // Regel O1/O2: Saum auf der Bühne
   const f = (koerperFig * FLACH_ZU_VORN) / koerperFoto;
   const schulter = tO * sy;
-  const saum = Math.min(schulter + L * f, schritt * sy - AH * 0.012);
+  const saum = Math.min(schulter + L * f * umrechnen(teil, 'laenge', TOP_LAENGE), schritt * sy - AH * 0.012);
   // Die KI macht Oberteile etwas kürzer als das Leitbild (gemessen 19.12.: ca. 4 % der Höhe). Darum geht die Fläche
   // um VORLAUF über den Ziel-Saum hinaus; die fertige Ebene wird danach genau am Ziel-Saum abgeschnitten (O6).
   const flaecheBis = Math.min(saum + AH * VORLAUF, schritt * sy - AH * 0.005);
   const platzSaum = tU * sy;
   const verlaengern = saum >= platzSaum + AH * 0.01;
+  // Auf Crop umgetippt: kein Verlängern, die Ebene wird nach der Anprobe am Saum gekappt
+  const kuerzen = !verlaengern && korrigiert(teil, 'laenge');
 
   // Regel O7: Ärmel im Foto messen. Ärmelzeilen = mindestens 1,3-mal so breit wie der Körper (obere Hälfte); die breitere Brust eines Tanktops zählt nicht.
   let aermelEnde = -1, breitMax = 0;
@@ -277,8 +304,10 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   }
   // Länge der Ärmelkante: von der Schulterecke (Körperrand oben) bis zum Ärmelsaum
   const aermelFoto = aermelEnde > fo ? Math.hypot(aermelEnde - fo, (breitMax - koerperFoto) / 2) : 0;
-  const aermel = aermelFoto * f * 0.8;   // getragen etwas kürzer als die flache Kante (Stoff liegt in der Achsel)
-  if (!verlaengern && aermel < AH * 0.02) return null;
+  let aermel = aermelFoto * f * 0.8;
+  if (korrigiert(teil, 'aermel')) aermel = (AERMEL_LAENGE[wert(teil, 'aermel')] ?? 0) * AH;  // Regel S5   // getragen etwas kürzer als die flache Kante (Stoff liegt in der Achsel)
+  if (!verlaengern && !kuerzen && aermel < AH * 0.02) return null;
+  const weiteFaktor = umrechnen(teil, 'weite', TOP_WEITE);  // Regel S6
 
   // Verlängerung zeichnen: ab etwas über dem Platzhalter-Saum bis zum gemessenen Saum, Breite aus dem Foto
   const um = leinwand(AW, AH), ug = um.getContext('2d', { willReadFrequently: true });
@@ -289,7 +318,7 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   for (let Y = Math.round(schulter + (platzSaum - schulter) * 0.55); verlaengern && Y <= flaecheBis; Y++) {
     const yp = Math.min(fu, Math.round(fo + (Y - schulter) / f));
     const [l, r] = spanne(fm, fw, yp);
-    let links = l < 0 ? mitte : mitte - ((r - l) * f) / FLACH_ZU_VORN / 2, rechts = l < 0 ? mitte : mitte + ((r - l) * f) / FLACH_ZU_VORN / 2;
+    let links = l < 0 ? mitte : mitte - ((r - l) * f * weiteFaktor) / FLACH_ZU_VORN / 2, rechts = l < 0 ? mitte : mitte + ((r - l) * f * weiteFaktor) / FLACH_ZU_VORN / 2;
     const [kl, kr] = spanne(koerper, mb, Math.min(mh - 1, Math.round(Y / sy)));
     if (kl >= 0) { links = Math.min(links, kl * sx - 3); rechts = Math.max(rechts, (kr + 1) * sx + 3); }
     if (rechts > links) ug.fillRect(links, Y, rechts - links, 1.5);
@@ -348,7 +377,7 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   vg.globalCompositeOperation = 'destination-in';
   vg.filter = 'blur(1px)'; vg.drawImage(arme, 0, 0, AW, AH);
   g2.drawImage(vorn, 0, 0);
-  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { saum: verlaengern ? saum / AH : null, aermel: aermel / AH, verhaeltnis: L / koerperFoto } };
+  return { url: c.toDataURL('image/jpeg', 0.93), schnitt: { saum: verlaengern || kuerzen ? saum / AH : null, aermel: aermel / AH, verhaeltnis: L / koerperFoto } };
 }
 
 // Regel O8 (Kleidungsfoto): Ärmel anlegen. Die KI übernimmt die Ärmelform vor allem aus dem Kleidungsfoto. Flach

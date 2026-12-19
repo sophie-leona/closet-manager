@@ -12,6 +12,7 @@ import { erkennen, freistellMaske } from './ki.js';
 import { app } from './zustand.js';
 import { hosenLeitbild, oberteilLeitbild, aermelAnlegen } from './leitbild.js';
 import { lokalVerfuegbar, lokalAnprobieren } from './lokal.js';
+import { steckbriefSichern } from './steckbrief.js';
 
 // Bühne: 2:3-Hochformat (so arbeitet die Anprobe-KI am besten)
 export const AW = 768, AH = 1152;
@@ -148,16 +149,26 @@ let kette = Promise.resolve();
 export const avatarStatus = (id) => status.get(id) || null;
 export const avatarBeschaeftigt = () => status.size > 0;
 
-export function anziehenLassen(teil, melden = () => {}) {
-  if (!avatar || !ART[teil.kategorie] || ebeneVon(teil) || status.has(teil.id)) return Promise.resolve(ebeneVon(teil));
+export function anziehenLassen(teil, melden = () => {}, { neu = false } = {}) {
+  if (!avatar || !ART[teil.kategorie] || (!neu && ebeneVon(teil)) || status.has(teil.id)) return Promise.resolve(ebeneVon(teil));
   status.set(teil.id, 'wartet …');
   const auftrag = kette.then(() => ebeneErstellen(teil, (t) => { status.set(teil.id, t); melden(t); }));
   kette = auftrag.catch(() => {});
   return auftrag.finally(() => { status.delete(teil.id); app.neuZeichnen?.(); });
 }
 
+// Wurde die Ebene an der Figur mit einem anderen Schnitt-Steckbrief angezogen, als jetzt eingestellt ist?
+export function schnittVeraltet(teil) {
+  const e = ebeneVon(teil), sb = teil?.steckbrief;
+  if (!e || !sb) return false;
+  return JSON.stringify(e.steckbrief ?? sb.gemessen) !== JSON.stringify(sb.werte);
+}
+export const wirdAngezogen = (teil) => status.has(teil?.id);
+
 async function ebeneErstellen(teil, melden) {
   const art = ART[teil.kategorie];
+  // Schnitt-Steckbrief (steckbrief.js) steuert das Leitbild; ältere Teile werden hier nachgemessen
+  try { await steckbriefSichern(teil); } catch (e) { console.warn('Steckbrief nicht gemessen', e); }
   const fuer = avatar;
   const was = teil.kategorie === 'hosen' ? 'Hose' : teil.kategorie === 'kleider' ? 'Kleid' : 'Oberteil';
   // Hosen: Die Figur bekommt vorher einen schlichten Umriss in der echten Weite (leitbild.js), sonst wird jede Hose eng
@@ -202,6 +213,7 @@ async function ebeneErstellen(teil, melden) {
   melden(`${was}: Farbe wird angeglichen …`);
   try { Object.assign(ebene, await farbeAngleichen(ebene.url, teil.bild)); } catch (e) { console.warn('Farbangleich übersprungen', e); }
   if (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') ebene.saum = await saumMessen(ebene);
+  if (teil.steckbrief) ebene.steckbrief = { ...teil.steckbrief.werte };
   teil.avatarEbene = { ...ebene, avatar: fuer.id, kategorie: teil.kategorie, bildLaenge: teil.bild.length };
   await speichere('teile', teil);
   return teil.avatarEbene;

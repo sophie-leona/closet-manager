@@ -3,7 +3,8 @@ import { zustand, app, teilMitId, neueId, farbeMitId } from './zustand.js';
 import { KATEGORIEN, FARBEN, TEXTE } from './einstellungen.js';
 import { freistellen } from './freistellen.js';
 import { kannAnziehen, ebenenFuer, STANDARD_ANPASSUNG } from './anziehen.js';
-import { avatarAktiv, avatarKannAnziehen, anziehenLassen } from './avatar.js';
+import { avatarAktiv, avatarKannAnziehen, anziehenLassen, schnittVeraltet, wirdAngezogen } from './avatar.js';
+import { steckbriefMessen, steckbriefHTML, merkmalWeiter } from './steckbrief.js';
 import { toast } from './ui.js';
 import * as speicher from './speicher.js';
 import { fotoLook } from './fotolook.js';
@@ -70,6 +71,7 @@ function einordnenHTML() {
     <div class="scroll schritt-oben">
       <div class="vorschau"><img src="${s.bild}" alt=""></div>
       ${s.bearbeitenId ? fotoLookHTML(s.bearbeitenId) : `<button type="button" class="link" data-aktion="nochmal">↺ ${TEXTE.nochmal}</button>`}
+      ${s.bearbeitenId ? schnittHTML(s.bearbeitenId) : ''}
       <h2>${TEXTE.wasIstDas}</h2>
       <div class="kacheln">
         ${KATEGORIEN.map((k) => `
@@ -91,6 +93,16 @@ function einordnenHTML() {
       </button>
     </div>
   </div>`;
+}
+
+// Schnitt-Steckbrief als Chips (Tippen = nächster Wert)
+const schnittHTML = (id) => {
+  const teil = teilMitId(id);
+  return teil ? steckbriefHTML(teil, { veraltet: avatarAktiv() && schnittVeraltet(teil), laeuft: wirdAngezogen(teil) }) : '';
+};
+function schnittNeuZeichnen() {
+  const alt = fenster().querySelector('.steckbrief');
+  if (alt) alt.outerHTML = schnittHTML(s.bearbeitenId || s.letzteId);
 }
 
 const erkanntText = () => {
@@ -160,6 +172,7 @@ const fertigHTML = () => `
       <p>${TEXTE.teilGespeichertText}</p>
       <div class="vorschau klein"><img src="${s.bild}" alt=""></div>
       <p class="erkannt">${erkanntText()}</p>
+      ${schnittHTML(s.letzteId)}
       <button type="button" class="link" data-aktion="aendern">${TEXTE.aendern || 'Ändern'}</button>
       ${fotoLookHTML(s.letzteId)}
     </div>
@@ -230,6 +243,8 @@ async function speichern() {
     return;
   }
   const teil = { id: neueId(), look: 1, bild: s.bild, kategorie: s.kategorie, form: s.form || null, farbe: s.farbe, getragen: !!s.getragen, anpassung: s.anpassung, datum: Date.now() };
+  // A: Schnitt messen, bevor es an die Figur geht (das Leitbild richtet sich danach)
+  try { teil.steckbrief = await steckbriefMessen(teil); } catch (f) { console.warn('Steckbrief nicht gemessen', f); }
   zustand.teile.push(teil);
   s.letzteId = teil.id;
   s.schritt = 'fertig';
@@ -281,8 +296,20 @@ export function start() {
       return;
     }
 
+    if (k.dataset.merkmal) {
+      const teil = teilMitId(k.dataset.teil);
+      merkmalWeiter(teil, k.dataset.merkmal).then(schnittNeuZeichnen);
+      return;
+    }
+
     switch (k.dataset.aktion) {
       case 'schliessen': return schliessen();
+      case 'schnitt-anziehen': {
+        const teil = teilMitId(k.dataset.teil);
+        anziehenLassen(teil, () => {}, { neu: true }).then(() => { toast('Mit neuem Schnitt angezogen ✨'); schnittNeuZeichnen(); })
+          .catch((f) => toast(String(f?.message || f).slice(0, 140)));
+        return schnittNeuZeichnen();
+      }
       case 'nochmal': s.schritt = 'start'; return zeichnen();
       case 'aendern': {
         const teil = teilMitId(s.letzteId);

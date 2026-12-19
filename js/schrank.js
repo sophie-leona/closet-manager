@@ -4,6 +4,8 @@ import { KATEGORIEN, REIHEN, TEXTE } from './einstellungen.js';
 import { figurHTML } from './figur.js';
 import { toast } from './ui.js';
 import * as speicher from './speicher.js';
+import { avatarAktiv, schnittVeraltet, wirdAngezogen, anziehenLassen } from './avatar.js';
+import { steckbriefHTML, steckbriefSichern, merkmalWeiter, hatSteckbrief } from './steckbrief.js';
 
 let modus = 'teile';     // 'teile' oder 'outfits'
 let filter = 'alle';     // 'alle' oder eine Kategorie-id
@@ -105,6 +107,9 @@ function outfitsHTML() {
 function detailOeffnen(id) {
   detailId = id;
   detailZeichnen();
+  // Ältere Teile ohne Steckbrief: einmal nachmessen, dann Chips zeigen
+  const t = teilMitId(id);
+  if (hatSteckbrief(t) && !t.steckbrief) steckbriefSichern(t).then(() => detailId === id && detailZeichnen()).catch(() => {});
   detail().classList.add('offen');
 }
 
@@ -130,6 +135,7 @@ function detailZeichnen() {
         <div><dt>${TEXTE.farbe}</dt><dd><i class="punkt" style="background:${f.hex}"></i>${f.name}</dd></div>
         <div><dt>${TEXTE.hinzugefuegtAm}</dt><dd>${datumText(t.datum)}</dd></div>
       </dl>
+      ${steckbriefHTML(t, { veraltet: avatarAktiv() && schnittVeraltet(t), laeuft: wirdAngezogen(t) })}
       ${anziehbar
         ? `<button type="button" class="knopf haupt breit" data-aktion="anziehen">${TEXTE.anziehen}</button>`
         : `<p class="hinweis">${TEXTE.nochNichtAnPuppe}</p>`}
@@ -181,6 +187,13 @@ export function start() {
     const teil = teilMitId(detailId);
     if (aktion === 'zurueck') detailSchliessen();
     if (!teil) return;
+    const chip = e.target.closest('[data-merkmal]');
+    if (chip) { merkmalWeiter(teil, chip.dataset.merkmal).then(detailZeichnen); return; }
+    if (aktion === 'schnitt-anziehen') {
+      anziehenLassen(teil, () => {}, { neu: true }).then(() => { toast('Mit neuem Schnitt angezogen ✨'); if (detailId === teil.id) detailZeichnen(); })
+        .catch((f) => toast(String(f?.message || f).slice(0, 140)));
+      return detailZeichnen();
+    }
     if (aktion === 'anziehen') { detailSchliessen(); app.anziehen(teil); }
     if (aktion === 'bearbeiten') app.bearbeiten(teil);
     if (aktion === 'loeschen') teilLoeschen(teil.id);
