@@ -17,10 +17,10 @@ export function lokalVerfuegbar() {
 const alsDaten = (blob) => new Promise((ok, nein) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = nein; r.readAsDataURL(blob); });
 
 // Liefert das Ergebnisbild als Blob. melden(anteil 0..1) zeigt den Fortschritt.
-export async function lokalAnprobieren(person, kleid, { kategorie, schritte = 30, guidance = 1.5, seed = 42, frei = true }, melden = () => {}) {
+export async function lokalAnprobieren(person, kleid, { kategorie, schritte = 30, guidance = 1.5, seed = 42, frei = true, maske = null }, melden = () => {}) {
   const start = await fetch('anprobe', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ person: await alsDaten(person), kleid: await alsDaten(kleid), kategorie, schritte, guidance, seed, frei }),
+    body: JSON.stringify({ person: await alsDaten(person), kleid: await alsDaten(kleid), kategorie, schritte, guidance, seed, frei, maske }),
   });
   if (!start.ok) throw new Error('Lokale KI nicht erreichbar');
   const { id } = await start.json();

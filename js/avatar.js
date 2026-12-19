@@ -31,6 +31,7 @@ const ART = {
   // frei: segmentation_free der Anprobe-KI. Getestet 18.12.: false macht Hosen noch enger und lässt Reste
   // der alten Kleidung stehen, deshalb überall true.
   // haende: Hände, die über dem Teil liegen, gehören mit in die Ebene (siehe Regel unten)
+  // Hosen frei (die Maske verliert die weite Form); Bundhöhe über den Vorlauf im Leitbild (Regel 9)
   hosen:     { fashn: 'bottoms',    teile: ['Pants', 'Skirt', 'Belt'], platzhalter: UNTEN, haende: true },
   kleider:   { fashn: 'one-pieces', teile: ['Dress', 'Upper-clothes', 'Skirt', 'Pants', 'Belt'], platzhalter: [...OBEN, ...UNTEN], haende: true },
 };
@@ -517,28 +518,71 @@ export async function farbeAngleichen(ebenenUrl, teilBildUrl) {
 }
 
 // Schon angezogene Teile einmal nachträglich angleichen (kostet keine Anprobe)
-// Regel S7 (19.12.): Die Anprobe-KI zieht Hosen von sich aus auf die Taille (Bund bei 37–38 % statt am Leitbild-Bund
-// bei 42 %), jede Hose wirkte High Waist. Darum wird die fertige Hose beim Anzeigen auf die Soll-Bundhöhe gesetzt:
-// Oberkante = Ziel, Saum bleibt am Boden, dazwischen gestaucht (Bund, Knopf, Schlaufen bleiben erhalten).
-// Ziel in % der Bühnenhöhe relativ zur Oberkante der Platzhalter-Shorts der Figur (Mid: leicht darunter).
+// Regel S7 (19.12.): Die KI malt den Bund frei immer an die natürliche Taille (37–38 %), jede Hose wirkte High Waist.
+// Lösung: Das Stück zwischen Taille und Soll-Bund wird herausgeschnitten. Nur der Bund-Streifen (Knopf, Schlaufen)
+// wandert nach unten und wird auf die Breite der Hose darunter gezogen; alles darunter bleibt unverändert
+// (so liegen Hüfte und Hand-Aussparungen weiter genau an der Figur).
+// Verworfen: ganze Hose stauchen (Taillen-Partie lag nicht an der Hüfte an, Risse unter den Händen), Leitbild-Bund
+// tiefer / Shorts als Haut (KI ignoriert es), Maskenmodus (weite Form geht verloren).
+// Soll-Bund in % der Bühnenhöhe relativ zur Oberkante der Platzhalter-Shorts (Mid leicht darunter, Sophie 19.12.)
 export const BUND_ZIEL = { high: -1.2, mid: 1.8, low: 4.3 };
-export function bundOben(ebene) { return ebene.bundOben ?? ebene.y; }
+const BUND_STREIFEN = 2.4;   // Höhe des Bund-Streifens in % der Bühne
+
+function bundZiel(teil) {
+  if (avatar?.shortsOben == null) return null;
+  return +(avatar.shortsOben + (BUND_ZIEL[teil.steckbrief?.werte?.bund] ?? BUND_ZIEL.mid)).toFixed(2);
+}
+
 export function hoseAnzeige(teil) {
   const e = ebeneVon(teil);
-  if (!e || teil.kategorie !== 'hosen' || avatar?.shortsOben == null) return e;
-  const ziel = avatar.shortsOben + (BUND_ZIEL[teil.steckbrief?.werte?.bund] ?? BUND_ZIEL.mid);
-  const bund = bundOben(e), unten = e.y + e.h;
-  if (ziel <= bund) return e;   // nie nach oben ziehen
-  // Bildausschnitt über dem Bund (Fehlpixel) mitverschieben: lineare Abbildung bund→ziel, unten bleibt
-  const k = (unten - ziel) / (unten - bund);
-  const y = unten - (unten - e.y) * k;
-  // Die Aussparungen für die Hände rutschen mit nach unten. Damit dort kein Weiß durchscheint, liegt die
-  // unverschobene Hose darunter (ab dem neuen Bund), siehe figur.js. Hände bleiben, wo sie sind.
-  // Probiert und verworfen: Löcher mit Hosenstoff stopfen (graue Streifen am Unterarm), Hände mitverschieben (Kanten am Arm).
-  // Nur der Streifen unter den Händen ist offen: von der Unterkante der Hände bis zu der Stelle, an die sie gerutscht wäre
-  const hd = e.haende;
-  const unter = hd && { ...e, von: hd.y + hd.h - 0.6, bis: unten - (unten - (hd.y + hd.h)) * k + 0.6, links: hd.x - 0.5, rechts: hd.x + hd.b + 0.5 };
-  return { ...e, y, h: unten - y, unter };
+  if (!e || teil.kategorie !== 'hosen') return e;
+  const ziel = bundZiel(teil);
+  if (ziel == null) return e;
+  if (e.tief?.ziel === ziel) return { ...e, ...e.tief.lage, url: e.tief.url };
+  // noch nicht berechnet: im Hintergrund nachholen und dann neu zeichnen
+  if (!tiefLaeuft.has(teil.id)) {
+    tiefLaeuft.add(teil.id);
+    hoseTiefer(e, ziel).then(async (t) => { e.tief = t; await speichere('teile', teil); app.neuZeichnen?.(); })
+      .catch((f) => console.warn('Bund nicht versetzt', f)).finally(() => tiefLaeuft.delete(teil.id));
+  }
+  return e;
+}
+const tiefLaeuft = new Set();
+
+export async function hoseTiefer(e, ziel) {
+  const bund = e.bundOben ?? await bundMessen(e);
+  if (ziel <= bund + 0.3) return { ziel, url: e.url, lage: {} };
+  const b = await bildLaden(e.url);
+  const W = b.naturalWidth, H = b.naturalHeight;
+  const py = (prozent) => Math.round(((prozent - e.y) / e.h) * H);   // Bühnen-% → Pixelzeile der Ebene
+  const quelle = leinwand(W, H), qg = quelle.getContext('2d', { willReadFrequently: true });
+  qg.drawImage(b, 0, 0);
+  const d = qg.getImageData(0, 0, W, H).data;
+  const spanne = (y) => { let l = -1, r = -1; for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 128) { if (l < 0) l = x; r = x; } return [l, r]; };
+  const b0 = py(bund), bs = Math.max(4, py(bund + BUND_STREIFEN) - b0), z = py(ziel);
+  // Breite des Streifens (Mitte des Bunds) und der Hose direkt unter dem neuen Bund
+  const [sl, sr] = spanne(Math.min(H - 1, b0 + Math.round(bs / 2)));
+  const [zl, zr] = spanne(Math.min(H - 1, z + bs + 2));
+  const neu = leinwand(W, H - z), ng = neu.getContext('2d');
+  // unverändert: alles ab neuem Bund + Streifenhöhe
+  ng.drawImage(quelle, 0, z + bs, W, H - z - bs, 0, bs, W, H - z - bs);
+  // Bund-Streifen auf die Breite darunter ziehen; er reicht etwas weiter nach unten und blendet dort weich aus
+  // (sonst sieht man an der Nahtstelle eine Helligkeitskante)
+  const weich = Math.max(3, Math.round(bs * 0.6)), hs = Math.min(bs + weich, H - b0);
+  const streifen = leinwand(W, hs), sg = streifen.getContext('2d');
+  if (sl >= 0 && zl >= 0) sg.drawImage(quelle, sl, b0, sr - sl + 1, hs, zl, 0, zr - zl + 1, hs);
+  else sg.drawImage(quelle, 0, b0, W, hs, 0, 0, W, hs);
+  const maske = leinwand(W, hs), mg = maske.getContext('2d');
+  const verlauf = mg.createLinearGradient(0, bs - 1, 0, hs);
+  verlauf.addColorStop(0, 'rgba(0,0,0,1)'); verlauf.addColorStop(1, 'rgba(0,0,0,0)');
+  mg.fillStyle = '#000'; mg.fillRect(0, 0, W, bs - 1);
+  mg.fillStyle = verlauf; mg.fillRect(0, bs - 1, W, hs - bs + 1);
+  sg.globalCompositeOperation = 'destination-in';
+  sg.drawImage(maske, 0, 0);
+  ng.clearRect(0, 0, W, bs);
+  ng.drawImage(streifen, 0, 0);
+  const yNeu = e.y + (z / H) * e.h;
+  return { ziel, url: neu.toDataURL('image/png'), lage: { y: yNeu, h: e.y + e.h - yNeu } };
 }
 
 // Oberkante des Bunds einer fertigen Hose (in % der Bühne): erste Zeile, in der die mittlere Hälfte überwiegend deckt
@@ -600,6 +644,7 @@ export async function alteEbenenAngleichen(teile) {
     if (!e || e.farbangleich === FARB_VERSION) continue;
     try {
       Object.assign(e, await farbeAngleichen(e.urlRoh || e.url, teil.bild));
+      delete e.tief;  // Regel S7 neu berechnen
       await speichere('teile', teil);
     } catch (fehler) { console.warn('Farbangleich übersprungen', fehler); }
   }

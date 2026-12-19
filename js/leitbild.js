@@ -26,7 +26,10 @@ import { wert, korrigiert } from './steckbrief.js';
 // Regel S (Schnitt-Steckbrief, 19.12.): Der beim Einlesen gemessene und ggf. per Chip korrigierte Steckbrief steuert
 // das Leitbild. Bundhöhe gilt immer. Weite und Länge folgen der Messung aus dem Foto; nur wenn die Person einen
 // Wert umgetippt hat, wird um das Verhältnis Soll/Gemessen umgerechnet (die Messung bleibt die Grundlage).
-const BUND_HOEHE = { high: -0.03, mid: 0, low: 0.025 };          // Verschiebung des Bunds in Bühnenhöhe
+// Bundhöhe im Leitbild: Die KI setzt den Bund frei gemalt trotzdem immer an die natürliche Taille (19.12. getestet:
+// tieferer Leitbild-Bund, Shorts darüber als Haut, eigene Maske – nichts davon hilft, die Maske verliert dazu die
+// weite Form). Die echte Bundhöhe stellt deshalb Regel S7 nach der Anprobe her (avatar.js, hoseTiefer).
+const BUND_HOEHE = { high: -0.03, mid: 0, low: 0.025 };
 const BEIN_WEITE = { skinny: 0.75, gerade: 0.9, weit: 1.1, ausgestellt: 1.1, baggy: 1.25 };
 const TOP_LAENGE = { crop: 0.75, normal: 1, lang: 1.25 };
 const TOP_WEITE = { eng: 0.95, normal: 1, oversized: 1.18 };

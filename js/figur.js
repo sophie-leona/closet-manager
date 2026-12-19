@@ -58,13 +58,6 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
         schnitt = `clip-path:inset(0 0 ${weg}% 0);`;
       }
       if (reihe.id === 'hose') schnitt = ueberSaum(e);
-      // Regel S7: unverschobene Hose darunter, nur im Streifen unter den Händen (füllt die mitgerutschten Aussparungen)
-      if (e.unter) {
-        const u = e.unter, pc = (v, a, l) => Math.max(0, Math.min(100, (v - a) / l * 100));
-        const oben = pc(u.von, u.y, u.h), unten = 100 - pc(u.bis, u.y, u.h);
-        const links = pc(u.links, u.x, u.b), rechts = 100 - pc(u.rechts, u.x, u.b);
-        bilder += `<img class="av-ebene${anim}" src="${u.url}" alt="" draggable="false" style="left:${u.x}%;top:${u.y}%;width:${u.b}%;height:${u.h}%;z-index:${z};clip-path:inset(${oben}% ${rechts}% ${unten}% ${links}%);">`;
-      }
       bilder += `<img class="av-ebene${anim}" src="${e.url}" alt="" draggable="false" style="left:${e.x}%;top:${e.y}%;width:${e.b}%;height:${e.h}%;z-index:${z};${schnitt}">`;
       // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
