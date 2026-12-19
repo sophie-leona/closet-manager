@@ -21,6 +21,29 @@ function spaeterNeu(teil) {
   });
 }
 
+// Regel H2 (19.12.): Die Hände der Hose liegen über aller Kleidung (sonst verschwinden sie hinter der Hose).
+// Ein Oberteil mit Ärmeln muss aber über ihnen liegen: Wo das Oberteil Stoff hat, wird die Hand-Ebene
+// ausgeschnitten. Einmal je Paar Hose + Oberteil berechnet, bis dahin bleibt die Hand-Ebene unter dem Oberteil.
+const handCache = new Map();
+const bildLaden = (url) => new Promise((ok, f) => { const i = new Image(); i.onload = () => ok(i); i.onerror = f; i.src = url; });
+function haendeUnterOberteil(hd, oben) {
+  const k = hd.url.length + ':' + hd.url.slice(-40) + '|' + oben.url.length + ':' + oben.url.slice(-40);
+  if (handCache.has(k)) return handCache.get(k);
+  handCache.set(k, null);
+  (async () => {
+    const [h, o] = await Promise.all([bildLaden(hd.url), bildLaden(oben.url)]);
+    const c = document.createElement('canvas'); c.width = AW; c.height = AH;
+    const g = c.getContext('2d');
+    const px = (e) => [e.x / 100 * AW, e.y / 100 * AH, e.b / 100 * AW, e.h / 100 * AH];
+    g.drawImage(h, ...px(hd));
+    g.globalCompositeOperation = 'destination-out';
+    g.drawImage(o, ...px(oben));
+    handCache.set(k, { url: c.toDataURL('image/png'), x: 0, y: 0, b: 100, h: 100 });
+    app.neuZeichnen?.();
+  })().catch((f) => console.warn('Hände bleiben', f));
+  return null;
+}
+
 // Mit eigenem Foto: Foto + fertige Ebenen übereinander (siehe avatar.js)
 function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
   const av = avatarDaten();
@@ -63,8 +86,10 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       const f = e.fuellung;
       if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0};${reihe.id === 'hose' ? ueberSaum(f) : ''}">`;
       // Hände, die über dem Teil liegen: über aller Kleidung, ohne Farbangleich
-      const hd = e.haende;
-      if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:9">`;
+      let hd = e.haende;
+      const obenTeilE = !kleid && reihe.id === 'hose' ? ebeneVon(teilMitId(auswahl.oben)) : null;
+      if (hd && obenTeilE) hd = haendeUnterOberteil(hd, obenTeilE) || { ...hd, unter: true };
+      if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:${hd.unter ? 3 : 9}">`;
     } else if (reihe.id === 'schuhe' && av.fuesse) {
       // Schuhe zieht die KI nicht an: das freigestellte Paar steht an den Füßen
       // Breite aus der Fußspanne, Höhe ergibt sich aus dem Bild (Stiefel gehen so von selbst bis zum Knie).
