@@ -189,7 +189,8 @@ async function ebeneErstellen(teil, melden) {
   // Regel O8: Ärmel im Kleidungsfoto nach unten drehen (getragen fallen sie mit der Schulter)
   let kleidTeil = teil;
   if (teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') {
-    try { kleidTeil = { ...teil, bild: await aermelAnlegen(teil.bild) }; } catch (e) { console.warn('Ärmel bleiben', e); }
+    // teil.aermelDrehen === false: Kappenärmel o. Ä., die das Drehen zerschneidet (Jeansweste 19.12.)
+    if (teil.aermelDrehen !== false) try { kleidTeil = { ...teil, bild: await aermelAnlegen(teil.bild) }; } catch (e) { console.warn('Ärmel bleiben', e); }
   }
   const kleid = await kleidBlob(kleidTeil);
   let ergebnis;

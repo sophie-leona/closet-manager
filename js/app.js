@@ -9,7 +9,8 @@ import * as speicher from './speicher.js';
 import * as outfit from './outfit.js';
 import * as schrank from './schrank.js';
 import * as hinzufuegen from './hinzufuegen.js';
-import { avatarLaden, avatarAktiv, alteEbenenAngleichen } from './avatar.js';
+import { avatarLaden, avatarAktiv, alteEbenenAngleichen, avatarKannAnziehen, ebeneVon, anziehenLassen } from './avatar.js';
+import { lokalVerfuegbar } from './lokal.js';
 
 // ---------- Wege zwischen den Bereichen ----------
 
@@ -125,6 +126,17 @@ async function start() {
 
   document.getElementById('laden')?.remove();
   app.zeigeTab('outfit');
+  nochNichtAngezogeneAnziehen();
+}
+
+// Die Warteschlange der Anprobe lebt in der Seite: Wird das Fenster geschlossen, bricht sie ab. Darum beim Öffnen
+// alle Teile, die noch nicht an der Figur sind, wieder einreihen – aber nur mit der lokalen KI (kein Tageslimit).
+async function nochNichtAngezogeneAnziehen() {
+  if (!avatarAktiv() || !(await lokalVerfuegbar())) return;
+  const offen = zustand.teile.filter((t) => avatarKannAnziehen(t.kategorie) && !ebeneVon(t));
+  if (!offen.length) return;
+  toast(`${offen.length} ${offen.length === 1 ? 'Teil wird' : 'Teile werden'} im Hintergrund an dir angezogen …`);
+  for (const t of offen) anziehenLassen(t).catch((f) => console.warn('Anziehen fehlgeschlagen', f));
 }
 
 document.getElementById('laden-text').textContent = TEXTE.einraeumen;
