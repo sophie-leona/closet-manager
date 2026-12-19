@@ -21,6 +21,11 @@ MERKMALE.jacken = MERKMALE.oberteile;
 MERKMALE.kleider = null;
 
 export const hatSteckbrief = (teil) => !!MERKMALE[teil?.kategorie];
+// Röcke haben kein Bein (und keinen Schritt, an dem sich die Bundhöhe messen ließe)
+const merkmaleFuer = (teil) => {
+  const m = MERKMALE[teil?.kategorie];
+  return m && teil.form === 'rock' ? m.filter((x) => x.id !== 'bein') : m;
+};
 
 // Grenzwerte (Verhältnisse im flachen Foto). Kalibriert an Jeans, Camo-Hose, T-Shirt, Tanktop (19.12.).
 const GRENZEN = {
@@ -69,9 +74,14 @@ export async function steckbriefMessen(teil) {
     w.bund = leib >= GRENZEN.bundHoch ? 'high' : leib >= GRENZEN.bundMitte ? 'mid' : 'low';
     const r = z.beinVerhaeltnis, baggy = z.oberschenkelZuBund >= GRENZEN.baggyOberschenkel;
     w.bein = r < GRENZEN.beinSkinny ? 'skinny' : r < GRENZEN.beinGerade ? (baggy ? 'baggy' : 'gerade') : r < GRENZEN.beinWeit ? (baggy ? 'baggy' : 'weit') : 'ausgestellt';
+    // Rock: ohne Schritt ist die Leibhöhe bedeutungslos (gab immer High Waist), Beinform entfällt
+    if (teil.form === 'rock') { w.bund = 'mid'; delete w.bein; }
     w.laenge = z.laengeZuBund < GRENZEN.hoseKurz ? 'kurz' : z.laengeZuBund < GRENZEN.hoseDreiviertel ? 'dreiviertel' : z.laengeZuBund < GRENZEN.hoseKnoechel ? 'knoechel' : 'boden';
   } else {
-    const koerper = median(Array.from({ length: Math.round(L * 0.35) }, (_, k) => { const [l, r] = spanne(oben + Math.round(L * 0.45) + k); return r - l; }));
+    // mittleres zusammenhängendes Stück (Langarm: Ärmel hängen daneben und zählen nicht mit)
+    const mx = Math.round(W / 2);
+    const mittel = (y) => { const z = y * W; if (!maske[z + mx]) return 0; let l = mx, r = mx; while (l > 0 && maske[z + l - 1]) l--; while (r < W - 1 && maske[z + r + 1]) r++; return r - l; };
+    const koerper = median(Array.from({ length: Math.round(L * 0.35) }, (_, k) => mittel(oben + Math.round(L * 0.45) + k)));
     let aermelEnde = -1, breitMax = 0;
     for (let y = oben; y < oben + L * 0.5; y++) { const [l, r] = spanne(y); if (l >= 0 && r - l > koerper * 1.3) { aermelEnde = y; breitMax = Math.max(breitMax, r - l); } }
     z.laengeZuKoerper = L / Math.max(1, koerper);
@@ -95,7 +105,7 @@ export async function steckbriefSichern(teil) {
 // C: Chips. Ein Tipp schaltet zum nächsten Wert. Korrigierte Werte sind markiert.
 // veraltet: Die Ebene an der Figur wurde mit einem anderen Schnitt angezogen → Knopf zum neu Anziehen
 export function steckbriefHTML(teil, { veraltet = false, laeuft = false } = {}) {
-  const m = MERKMALE[teil?.kategorie], sb = teil?.steckbrief;
+  const m = merkmaleFuer(teil), sb = teil?.steckbrief;
   if (!m || !sb) return '';
   return `
     <div class="steckbrief" aria-label="Schnitt">
@@ -116,7 +126,7 @@ export function steckbriefHTML(teil, { veraltet = false, laeuft = false } = {}) 
 
 // Nächster Wert für ein Merkmal. Gibt true zurück, wenn sich etwas geändert hat.
 export async function merkmalWeiter(teil, merkmal) {
-  const m = MERKMALE[teil?.kategorie]?.find((x) => x.id === merkmal);
+  const m = merkmaleFuer(teil)?.find((x) => x.id === merkmal);
   if (!m || !teil.steckbrief) return false;
   const ids = m.werte.map(([id]) => id);
   teil.steckbrief.werte[merkmal] = ids[(ids.indexOf(teil.steckbrief.werte[merkmal]) + 1) % ids.length];

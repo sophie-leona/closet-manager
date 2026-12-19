@@ -269,7 +269,12 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   // Foto: Länge und Körperbreite unterhalb der Ärmel
   const { W: fw, maske: fm, oben: fo, unten: fu } = schnitt;
   const L = fu - fo;
-  const koerperFoto = median(Array.from({ length: Math.round(L * 0.35) }, (_, k) => { const [l, r] = spanne(fm, fw, fo + Math.round(L * 0.45) + k); return r - l; }));
+  // Körperbreite = das mittlere zusammenhängende Stück der Zeile. Bei Langarm hängen die Ärmel daneben und
+  // zählten sonst mit (Longsleeve wurde dadurch als Crop gelesen, 19.12.).
+  const mitteFoto = (() => { let l = fw, r = -1; for (let y = fo; y < fu; y++) { const [a1, b1] = spanne(fm, fw, y); if (a1 >= 0) { l = Math.min(l, a1); r = Math.max(r, b1); } } return Math.round((l + r) / 2); })();
+  const mittelSpanne = (y) => { const z = y * fw; if (!fm[z + mitteFoto]) return [-1, -1]; let l = mitteFoto, r = mitteFoto; while (l > 0 && fm[z + l - 1]) l--; while (r < fw - 1 && fm[z + r + 1]) r++; return [l, r]; };
+  const mittelStueck = (y) => { const [l, r] = mittelSpanne(y); return r - l; };
+  const koerperFoto = median(Array.from({ length: Math.round(L * 0.35) }, (_, k) => mittelStueck(fo + Math.round(L * 0.45) + k)));
   if (!koerperFoto) return null;
 
   // Figur: Platzhalter-Top (Schulter, Saum, Körperbreite, Mitte) und Schritt
@@ -309,7 +314,12 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   const aermelFoto = aermelEnde > fo ? Math.hypot(aermelEnde - fo, (breitMax - koerperFoto) / 2) : 0;
   let aermel = aermelFoto * f * 0.8;
   if (korrigiert(teil, 'aermel')) aermel = (AERMEL_LAENGE[wert(teil, 'aermel')] ?? 0) * AH;  // Regel S5   // getragen etwas kürzer als die flache Kante (Stoff liegt in der Achsel)
-  if (!verlaengern && !kuerzen && aermel < AH * 0.02) return null;
+  // Regel O9 (19.12.): Nicht-schwarze Oberteile färben das ganze (schwarze) Platzhalter-Top ein. Sonst bleibt die schwarze
+  // Brust stehen und die KI malt ein Shirt ÜBER einem Top (Adidas-Shirt: zerknittert, zwei Lagen, falscher Kragen).
+  // gilt für jede Farbe, die sich deutlich vom schwarzen Platzhalter unterscheidet (auch Dunkelblau, Jeansweste)
+  const [fr, fg2, fb] = schnitt.farbe;
+  const hell = Math.hypot(fr - 30, fg2 - 30, fb - 30) > 35;
+  if (!verlaengern && !kuerzen && !hell && aermel < AH * 0.02) return null;
   const weiteFaktor = umrechnen(teil, 'weite', TOP_WEITE);  // Regel S6
 
   // Verlängerung zeichnen: ab etwas über dem Platzhalter-Saum bis zum gemessenen Saum, Breite aus dem Foto
@@ -320,11 +330,19 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   for (const k of ['Upper-clothes', 'Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < koerper.length; i++) if (m[i]) koerper[i] = 1; }
   for (let Y = Math.round(schulter + (platzSaum - schulter) * 0.55); verlaengern && Y <= flaecheBis; Y++) {
     const yp = Math.min(fu, Math.round(fo + (Y - schulter) / f));
-    const [l, r] = spanne(fm, fw, yp);
+    let [l, r] = mittelSpanne(yp);   // ohne danebenhängende Ärmel
+    // wo Ärmel und Körper sich berühren, wäre das Stück zu breit (Querstrich): auf Körperbreite begrenzen
+    if (r - l > koerperFoto * 1.25) { const m = (l + r) / 2; l = m - koerperFoto / 2; r = m + koerperFoto / 2; }
     let links = l < 0 ? mitte : mitte - ((r - l) * f * weiteFaktor) / FLACH_ZU_VORN / 2, rechts = l < 0 ? mitte : mitte + ((r - l) * f * weiteFaktor) / FLACH_ZU_VORN / 2;
     const [kl, kr] = spanne(koerper, mb, Math.min(mh - 1, Math.round(Y / sy)));
     if (kl >= 0) { links = Math.min(links, kl * sx - 3); rechts = Math.max(rechts, (kr + 1) * sx + 3); }
     if (rechts > links) ug.fillRect(links, Y, rechts - links, 1.5);
+  }
+  if (hell) {
+    const mk = leinwand(mb, mh), mkg = mk.getContext('2d'), md = mkg.createImageData(mb, mh);
+    for (let i = 0; i < mb * mh; i++) if (top[i]) md.data[i * 4 + 3] = 255;
+    mkg.putImageData(md, 0, 0);
+    ug.filter = 'blur(1px)'; ug.drawImage(mk, 0, 0, AW, AH); ug.drawImage(mk, 0, 0, AW, AH); ug.filter = 'none';
   }
   // glätten
   const glatt = leinwand(AW, AH), gg = glatt.getContext('2d', { willReadFrequently: true });
