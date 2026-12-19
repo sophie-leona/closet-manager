@@ -3,7 +3,7 @@
 import { REIHEN, KLEID_ZONE, PUPPE, AVATAR_ZONEN } from './einstellungen.js';
 import { teilMitId, app } from './zustand.js';
 import { kannAnziehen, ebenenFuer, ebenenSofort } from './anziehen.js';
-import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
+import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, bauchHaut, AW, AH } from './avatar.js';
 
 export const istKleid = (teil) => teil?.kategorie === 'kleider';
 
@@ -85,6 +85,14 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
       if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0};${reihe.id === 'hose' ? ueberSaum(f) : ''}">`;
+      // Regel S8: Bauchhaut zwischen Oberteil-Saum und tiefer gesetztem Bund (über der Füllung, unter Hose und Oberteil)
+      const obenFuerBauch = reihe.id === 'hose' && !kleid ? ebeneVon(teilMitId(auswahl.oben)) : null;
+      const bauch = obenFuerBauch && e.tief ? bauchHaut() : null;
+      if (bauch) {
+        const von = gesteckt ? e.y : (obenFuerBauch.saum ?? obenFuerBauch.y + obenFuerBauch.h) - 1.2;
+        const bis = e.y + 1.5;
+        if (bis > von) bilder += `<img class="av-ebene${anim}" src="${bauch.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:1;clip-path:inset(${von}% 0 ${100 - bis}% 0)">`;
+      }
       // Hände, die über dem Teil liegen: über aller Kleidung, ohne Farbangleich
       let hd = e.haende;
       const obenTeilE = !kleid && reihe.id === 'hose' ? ebeneVon(teilMitId(auswahl.oben)) : null;

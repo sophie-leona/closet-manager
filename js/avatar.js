@@ -550,6 +550,72 @@ export function hoseAnzeige(teil) {
 }
 const tiefLaeuft = new Set();
 
+// Regel S8 (19.12.): Bauchhaut zwischen Oberteil-Saum und tiefer gesetztem Bund.
+// Seit S7 liegt dort weder Hose noch Oberteil: man sah den schwarzen Platzhalter bzw. die von der KI gemalte Taille.
+// Die KI malt an dieser Stelle nie Haut (sie zieht Hosen immer bis zur Taille). Darum wird die Haut einmal je Figur
+// erzeugt: Farbverlauf quer über den Körper, genommen aus einer Zeile der Oberschenkel knapp unter den Shorts
+// (gleiches Licht, Seiten dunkler als die Mitte), auf die Körperbreite jeder Zeile gezogen.
+let bauchCache = null;
+export function bauchHaut() {
+  if (!avatar || avatar.shortsOben == null) return null;
+  if (bauchCache?.id === avatar.id) return bauchCache.wert;
+  bauchCache = { id: avatar.id, wert: null };
+  const fuer = avatar;
+  (async () => {
+    const p = await platzhalterMasken(fuer);
+    const { masken, breite: mb, hoehe: mh } = p;
+    const koerper = new Uint8Array(mb * mh);
+    for (const k of ['Upper-clothes', 'Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < koerper.length; i++) if (m[i]) koerper[i] = 1; }
+    const beine = new Uint8Array(mb * mh);
+    for (const k of ['Left-leg', 'Right-leg']) { const m = masken[k]; if (m) for (let i = 0; i < beine.length; i++) if (m[i]) beine[i] = 1; }
+    const spanne = (m, y) => { let l = -1, r = -1; for (let x = 0; x < mb; x++) if (m[y * mb + x]) { if (l < 0) l = x; r = x; } return [l, r]; };
+    // Unterkante der Shorts, dann 4 % tiefer die Oberschenkel-Zeile
+    let shortsUnten = -1;
+    const pm = masken.Pants;
+    for (let y = mh - 1; y >= 0 && shortsUnten < 0; y--) for (let x = 0; x < mb; x++) if (pm?.[y * mb + x]) { shortsUnten = y; break; }
+    const yB = Math.min(mh - 1, shortsUnten + Math.round(mh * 0.04));
+    const bild = await bildLaden(fuer.url);
+    const q = leinwand(mb, mh), qg = q.getContext('2d', { willReadFrequently: true });
+    qg.drawImage(bild, 0, 0, mb, mh);
+    const d = qg.getImageData(0, 0, mb, mh).data;
+    // Farbprofil über die Beine (5 Zeilen gemittelt), die Lücke zwischen den Beinen wird überbrückt
+    const [bl, br] = spanne(beine, yB);
+    if (bl < 0) return;
+    const prof = [];
+    for (let x = bl; x <= br; x++) {
+      let n = 0, rr = 0, gg = 0, bb = 0;
+      for (let y = yB - 2; y <= yB + 2; y++) { const i = y * mb + x; if (beine[i]) { rr += d[i * 4]; gg += d[i * 4 + 1]; bb += d[i * 4 + 2]; n++; } }
+      prof.push(n ? [rr / n, gg / n, bb / n] : null);
+    }
+    for (let k = 0; k < prof.length; k++) if (!prof[k]) {
+      let a = k - 1; while (a >= 0 && !prof[a]) a--;
+      let z = k + 1; while (z < prof.length && !prof[z]) z++;
+      const A = prof[a] ?? prof[z], Z = prof[z] ?? prof[a], t = (k - a) / Math.max(1, z - a);
+      prof[k] = A.map((v, j) => v + (Z[j] - v) * t);
+    }
+    // Bauch: von 10 % über bis 8 % unter der Shorts-Oberkante, jede Zeile auf die Körperbreite (etwas schmaler)
+    const y0 = Math.max(0, Math.round(((fuer.shortsOben - 10) / 100) * mh)), y1 = Math.min(mh - 1, Math.round(((fuer.shortsOben + 8) / 100) * mh));
+    const out = leinwand(mb, mh), og = out.getContext('2d'), od = og.createImageData(mb, mh);
+    for (let y = y0; y <= y1; y++) {
+      const [l, r] = spanne(koerper, y);
+      if (l < 0) continue;
+      for (let x = l + 1; x < r; x++) {
+        const c = prof[Math.round(((x - l) / (r - l)) * (prof.length - 1))];
+        const i = (y * mb + x) * 4;
+        // Bauch liegt im Licht etwas heller als die Oberschenkel
+        od.data[i] = Math.min(255, c[0] * 1.08); od.data[i + 1] = Math.min(255, c[1] * 1.08); od.data[i + 2] = Math.min(255, c[2] * 1.08); od.data[i + 3] = 255;
+      }
+    }
+    og.putImageData(od, 0, 0);
+    const c = leinwand(AW, AH), g = c.getContext('2d');
+    g.filter = 'blur(2px)'; g.drawImage(out, 0, 0, AW, AH); g.filter = 'none';
+    if (avatar?.id !== fuer.id) return;
+    bauchCache = { id: fuer.id, wert: { url: c.toDataURL('image/png'), x: 0, y: 0, b: 100, h: 100 } };
+    app.neuZeichnen?.();
+  })().catch((f) => console.warn('Bauchhaut fehlt', f));
+  return null;
+}
+
 export async function hoseTiefer(e, ziel) {
   const bund = e.bundOben ?? await bundMessen(e);
   if (ziel <= bund + 0.3) return { ziel, url: e.url, lage: {} };
