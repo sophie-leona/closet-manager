@@ -7,7 +7,7 @@ import * as speicher from './speicher.js';
 import { anprobieren, anprobeFertig, kannAnprobieren } from './anprobe.js';
 import { ebenenSofort } from './anziehen.js';
 import { hfToken, hfTokenSetzen } from './hf.js';
-import { avatarAktiv, avatarDaten, avatarSetzen, avatarEntfernen, ebeneVon, avatarKannAnziehen, anziehenLassen, avatarStatus } from './avatar.js';
+import { avatarAktiv, eigenesFoto, avatarDaten, avatarSetzen, avatarEntfernen, ebeneVon, avatarKannAnziehen, anziehenLassen, avatarStatus } from './avatar.js';
 
 const auswahl = { oben: null, hose: null, schuhe: null, stecken: false };
 let animation = {};       // reihe → 'links' oder 'rechts'
@@ -250,8 +250,8 @@ function einstellungenOeffnen() {
     <div class="einstellung-avatar">
       ${avatarAktiv() ? `<img src="${avatarDaten().url}" alt="Dein Foto">` : ''}
       <div class="spalte">
-        <label class="knopf zweit">${avatarAktiv() ? 'Foto ändern' : 'Foto auswählen'}<input type="file" accept="image/*" data-avatar hidden></label>
-        ${avatarAktiv() ? '<button type="button" class="link" data-avatar-weg>Zurück zur Puppe</button>' : ''}
+        <label class="knopf zweit">${eigenesFoto() ? 'Foto ändern' : 'Foto auswählen'}<input type="file" accept="image/*" data-avatar hidden></label>
+        ${eigenesFoto() ? '<button type="button" class="link" data-avatar-weg>Zurück zur Standardfigur</button>' : ''}
       </div>
     </div>
     ${avatarAktiv() ? `<button type="button" class="knopf zweit breit" data-avatar-alle>Alle Teile an mir anziehen (${avatarOffen().length} fehlen)</button>
@@ -271,7 +271,7 @@ function einstellungenOeffnen() {
       await avatarEntfernen();
       blattSchliessen();
       app.neuZeichnen();
-      return toast('Wieder mit Puppe');
+      return toast('Wieder mit der Standardfigur');
     }
     if (e.target.closest('[data-avatar-alle]')) {
       blattSchliessen();
@@ -298,8 +298,7 @@ function einstellungenOeffnen() {
       return;
     }
     k.disabled = true;
-    k.textContent = TEXTE.einraeumen;
-    await app.beispielLaden();
+    await app.schrankLeeren();
     blattSchliessen();
     toast(TEXTE.zurueckgesetzt);
   });

@@ -13,6 +13,7 @@ export const KATEGORIEN = [
 // Farben zum Auswählen. Die App schlägt automatisch die passendste vor.
 export const FARBEN = [
   { id: 'schwarz',  name: 'Schwarz',  hex: '#1F1F1F' },
+  { id: 'anthrazit', name: 'Anthrazit', hex: '#45464A' },
   { id: 'weiss',    name: 'Weiß',     hex: '#F3F1EC' },
   { id: 'grau',     name: 'Grau',     hex: '#9B9B9B' },
   { id: 'beige',    name: 'Beige',    hex: '#D6C4A3' },
@@ -132,6 +133,9 @@ export const TEXTE = {
   wasIstDas: 'Was ist das?',
   nochmal: 'Nochmal fotografieren',
   teilSpeichern: 'Speichern',
+  passtSpeichern: 'Passt, speichern',
+  pruefText: 'Stimmt das so? Tippe zum Ändern, sonst einfach „Passt“.',
+  pruefWiderspruch: (erkannt, feld) => `Erkannt wurde: ${erkannt} (du hattest ${feld} gewählt). Stimmt das?`,
   aenderungenSpeichern: 'Änderungen speichern',
   aenderungenGespeichert: 'Änderungen gespeichert ✓',
   teilGespeichert: 'Gespeichert!',
@@ -142,9 +146,9 @@ export const TEXTE = {
 
   einstellungen: 'Einstellungen',
   einstellungenText: 'Das ist ein Prototyp. Du kannst den Schrank jederzeit auf die Beispiel-Kleidung zurücksetzen, zum Beispiel vor einer Präsentation.',
-  zuruecksetzen: 'Beispiel zurücksetzen',
-  zuruecksetzenSicher: 'Sicher? Nochmal tippen',
-  zurueckgesetzt: 'Zurückgesetzt ✓',
+  zuruecksetzen: 'Schrank leeren',
+  zuruecksetzenSicher: 'Alle Teile und Outfits löschen? Nochmal tippen',
+  zurueckgesetzt: 'Schrank geleert ✓',
   schliessen: 'Schließen',
   einraeumen: 'Schrank wird eingeräumt …',
 };

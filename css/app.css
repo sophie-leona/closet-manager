@@ -192,12 +192,19 @@ h1.klein { font-size: 20px; }
   display: grid;
   place-items: center;
   min-height: 44px;
-  border: 2px dashed var(--linie);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, .8);
+  border: 0;
+  background: none;
   color: var(--schrift-leise);
   font-size: var(--groesse-klein);
   font-weight: 600;
+}
+/* nur ein kleiner Knopf um das Wort, die Fläche darum bleibt durchsichtig, aber antippbar */
+.zone-knopf {
+  padding: 6px 12px;
+  border: 1.5px dashed var(--linie);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .85);
+  white-space: nowrap;
 }
 .rein-rechts { animation: rein-rechts .25s ease-out; }
 .rein-links { animation: rein-links .25s ease-out; }
@@ -399,6 +406,10 @@ h1.klein { font-size: 20px; }
 .vorschau { position: relative; }
 .vorschau > img { position: absolute; inset: 14px; width: calc(100% - 28px); height: calc(100% - 28px); object-fit: contain; }
 .erkannt { margin: 4px 0 0; color: var(--schrift-2, #555); font-size: 15px; }
+.bund-wahl { display: flex; gap: 8px; }
+.bund-knopf { flex: 1; padding: 10px 6px; border-radius: 12px; border: 1.5px solid var(--linie, #ddd); background: var(--flaeche, #fff); font-size: 14px; }
+.bund-knopf.gewaehlt { border-color: var(--akzent); box-shadow: 0 0 0 2px var(--akzent); background: var(--akzent-hell); font-weight: 600; }
+.pruef-hinweis { margin: 4px 0 0; padding: 10px 14px; background: var(--flaeche-2); border-radius: 12px; font-size: 15px; text-align: center; }
 .vorschau.klein { height: 160px; width: 160px; }
 .vorschau.anprobe { height: 46vh; max-height: 420px; padding: 8px; background: var(--flaeche); }
 .vorschau.anprobe .figur { height: 100%; }
@@ -556,6 +567,13 @@ h1.klein { font-size: 20px; }
 .avatar-figur .av-fehlt { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; pointer-events: none; }
 .avatar-figur .av-fehlt img { max-width: 46%; max-height: 62%; object-fit: contain; opacity: .9; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .25)); }
 .avatar-figur .av-fehlt span { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: rgba(255, 255, 255, .85); color: var(--schrift-leise); }
+/* Fortschritt der Anprobe */
+.avatar-figur .av-laden { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 72%; max-width: 220px; padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .92); box-shadow: 0 1px 6px rgba(0, 0, 0, .12); }
+.avatar-figur .av-laden span { padding: 0; background: none; white-space: nowrap; text-align: center; }
+.avatar-figur .av-laden-text { font-size: 11px; color: var(--schrift-leise); }
+.avatar-figur .av-laden-titel { font-size: 12px; font-weight: 600; color: var(--schrift); }
+.avatar-figur .av-balken { width: 100%; height: 6px; border-radius: 99px; background: rgba(0, 0, 0, .1); overflow: hidden; }
+.avatar-figur .av-balken i { display: block; height: 100%; border-radius: 99px; background: var(--schrift); transition: width .8s ease; }
 .einstellung-avatar { display: flex; gap: 12px; align-items: center; margin: 6px 0 10px; }
 .einstellung-avatar img { width: 64px; height: 96px; object-fit: cover; border-radius: 8px; background: #eee; }
 .einstellung-avatar .spalte { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }

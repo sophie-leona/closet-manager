@@ -1,4 +1,7 @@
-// Speichert Teile und Outfits dauerhaft im Browser (IndexedDB).
+// Speichert Teile und Outfits im Browser (IndexedDB) – als schnelle Kopie.
+// Die feste Ablage ist der Schrank-Ordner auf dem Mac (ablage.js): Jede Änderung geht automatisch auch dorthin.
+import { hoch, weg } from './ablage.js';
+
 const DB_NAME = 'closet-manager';
 const VERSION = 1;
 let verbindung;
@@ -34,14 +37,30 @@ async function vorgang(fach, modus, aufgabe) {
   });
 }
 
+// Schlüssel eines Eintrags: Teile und Outfits haben eine id, Figur-Daten (meta) einen schluessel
+export const schluesselVon = (fach, eintrag) => (fach === 'meta' ? eintrag.schluessel : eintrag.id);
+
 export const alle = (fach) => vorgang(fach, 'readonly', (s) => s.getAll());
-export const speichere = (fach, eintrag) => vorgang(fach, 'readwrite', (s) => s.put(eintrag));
-export const loesche = (fach, id) => vorgang(fach, 'readwrite', (s) => s.delete(id));
+
+// Normales Speichern: Zeitstempel setzen, im Browser ablegen und in die Ablage auf dem Mac schicken
+export async function speichere(fach, eintrag) {
+  eintrag._geaendert = Date.now();
+  await vorgang(fach, 'readwrite', (s) => s.put(eintrag));
+  hoch(fach, eintrag);
+}
+export async function loesche(fach, id) {
+  await vorgang(fach, 'readwrite', (s) => s.delete(id));
+  weg(fach, id);
+}
+// Nur im Browser leeren – geht bewusst NICHT an die Ablage (sonst wäre der Schrank überall weg)
 export const leere = (fach) => vorgang(fach, 'readwrite', (s) => s.clear());
+
+// Für den Abgleich: nur im Browser, ohne den Zeitstempel zu ändern und ohne zurückzuschicken
+export const lokalSpeichern = (fach, eintrag) => vorgang(fach, 'readwrite', (s) => s.put(eintrag));
+export const lokalLoeschen = (fach, id) => vorgang(fach, 'readwrite', (s) => s.delete(id));
 
 export async function metaLesen(schluessel) {
   const eintrag = await vorgang('meta', 'readonly', (s) => s.get(schluessel));
   return eintrag ? eintrag.wert : undefined;
 }
-export const metaSchreiben = (schluessel, wert) =>
-  vorgang('meta', 'readwrite', (s) => s.put({ schluessel, wert }));
+export const metaSchreiben = (schluessel, wert) => speichere('meta', { schluessel, wert });

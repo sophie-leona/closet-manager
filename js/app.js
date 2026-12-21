@@ -11,6 +11,7 @@ import * as schrank from './schrank.js';
 import * as hinzufuegen from './hinzufuegen.js';
 import { avatarLaden, avatarAktiv, alteEbenenAngleichen, avatarKannAnziehen, ebeneVon, anziehenLassen } from './avatar.js';
 import { lokalVerfuegbar } from './lokal.js';
+import { abgleichen } from './ablage.js';
 
 // ---------- Wege zwischen den Bereichen ----------
 
@@ -80,6 +81,17 @@ app.beispielLaden = async () => {
   app.neuZeichnen();
 };
 
+// „Schrank leeren“ in den Einstellungen: löscht alle Teile und Outfits wirklich, auch in der Ablage auf dem Mac
+// (dort landen sie im Papierkorb). Die Figur bleibt.
+app.schrankLeeren = async () => {
+  for (const t of await speicher.alle('teile')) await speicher.loesche('teile', t.id);
+  for (const o of await speicher.alle('outfits')) await speicher.loesche('outfits', o.id);
+  zustand.teile = [];
+  zustand.outfits = [];
+  outfit.zuruecksetzen();
+  app.neuZeichnen();
+};
+
 // ---------- Start ----------
 
 async function start() {
@@ -101,6 +113,11 @@ async function start() {
   navigator.storage?.persist?.().catch(() => {});
 
   try {
+    // Zuerst den Schrank aus der Ablage auf dem Mac holen (bzw. online den hochgeladenen Stand),
+    // damit ein leerer oder neuer Browser sofort alles hat
+    const abgleich = await abgleichen();
+    if (abgleich.geholt) setTimeout(() => toast(abgleich.quelle === 'mac' ? 'Schrank vom Mac geladen' : 'Schrank aktualisiert'), 900);
+    if (abgleich.fehler) setTimeout(() => toast('Schrank konnte nicht abgeglichen werden'), 900);
     await avatarLaden();
     if ((await speicher.metaLesen('eingerichtet')) === BEISPIEL_VERSION) {
       zustand.teile = await speicher.alle('teile');
@@ -165,4 +182,19 @@ document.addEventListener('visibilitychange', async () => {
   if (document.getElementById('hinzufuegen')?.classList.contains('offen')) return; // nicht mitten im Hinzufügen
   const neu = await standHolen();
   if (neu && neu !== geladenerStand) location.reload();
+});
+
+// ---------- Abgleich, wenn man die App wieder nach vorne holt ----------
+// Hat inzwischen ein anderes Gerät (z. B. das Handy) etwas eingelesen oder gelöscht, erscheint es hier ohne Neuladen.
+// (Kein Neuladen, damit eine laufende Anprobe-Warteschlange nicht abbricht.)
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') return;
+  if (document.getElementById('hinzufuegen')?.classList.contains('offen')) return;
+  const abgleich = await abgleichen();
+  if (!abgleich.geholt && !abgleich.geloescht) return;
+  zustand.teile = await speicher.alle('teile');
+  zustand.outfits = await speicher.alle('outfits');
+  await alleVorbereiten(zustand.teile);
+  app.neuZeichnen();
+  toast('Schrank aktualisiert');
 });

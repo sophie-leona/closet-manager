@@ -5,7 +5,9 @@ import { teilMitId, app } from './zustand.js';
 import { kannAnziehen, ebenenFuer, ebenenSofort } from './anziehen.js';
 import { schuheAnzeige } from './schuhe.js';
 import { bauchEbene } from './haut.js';
-import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, AW, AH } from './avatar.js';
+import { avatarAktiv, avatarDaten, ebeneVon, hoseAnzeige, avatarKannAnziehen, avatarStatus, anprobeFortschritt, armEbene, AW, AH } from './avatar.js';
+
+const BAUCH_S8 = false;   // 21.12.: aus (Hautklotz), siehe Schnelllösung B1
 
 export const istKleid = (teil) => teil?.kategorie === 'kleider';
 
@@ -46,6 +48,91 @@ function haendeUnterOberteil(hd, oben) {
   return null;
 }
 
+// Regel F2 (21.12.): Unter einer langen Hose ist der Schuh ab dem echten Hosensaum zu sehen. Vorher galt die
+// Unterkante der Hosen-Ebene (tiefster Punkt, meist hinten an der Ferse); vorn endet der Saum höher, dazwischen
+// schauten die nackten Zehen der Figur heraus (Schuh wirkte wie eine Sandale). Gemessen wird die höchste Stelle des
+// Saums an den Beinen (10. Perzentil der untersten Stoffzeile je Spalte), einmal je Hosen-Ebene.
+const saumCache = new Map();
+function hosenSaum(e) {
+  const k = e.url.length + ':' + e.url.slice(-40) + '|' + e.y + '|' + e.h;
+  if (saumCache.has(k)) return saumCache.get(k);
+  saumCache.set(k, null);
+  bildLaden(e.url).then((b) => {
+    const W = b.naturalWidth, H = b.naturalHeight;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data;
+    const unten = [];
+    for (let x = 0; x < W; x++) {
+      let u = -1; for (let y = H - 1; y >= 0; y--) if (d[(y * W + x) * 4 + 3] > 128) { u = y; break; }
+      if (u >= H * 0.85) unten.push(u);   // nur Spalten, in denen das Bein bis nach unten reicht
+    }
+    if (unten.length < 4) return;
+    unten.sort((p, q) => p - q);
+    saumCache.set(k, e.y + (unten[Math.floor(unten.length * 0.1)] / H) * e.h);
+    app.neuZeichnen?.();
+  }).catch((f) => console.warn('Hosensaum nicht gemessen', f));
+  return null;
+}
+
+// Regel F3 (21.12.): Die Anprobe-KI malt unter langen Hosen oft nackte Zehen, und die stecken in der Hosen-Ebene.
+// Mit Schuhen lagen sie über dem Schuh (wirkte wie eine Sandale). Darum werden mit Schuhen im untersten Streifen der
+// Hosen-Ebene (4 % der Bühne) die Pixel durchsichtig, die wie die Haut der Figur aussehen und nicht wie der Stoff.
+const zehenCache = new Map();
+function hoseOhneZehen(e, av) {
+  const k = e.url.length + ':' + e.url.slice(-40) + '|' + av.id;
+  if (zehenCache.has(k)) return zehenCache.get(k);
+  zehenCache.set(k, null);
+  Promise.all([bildLaden(e.url), bildLaden(av.url)]).then(([b, foto]) => {
+    const W = b.naturalWidth, H = b.naturalHeight;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0);
+    const daten = g.getImageData(0, 0, W, H), d = daten.data;
+    const haut = (r, gr, bl) => r > 80 && r - bl > 30 && r > gr + 6 && gr >= bl;
+    const med = (a) => (a.sort((p, q) => p - q), a[a.length >> 1]);
+    // Hautfarbe der Füße aus dem Foto
+    const fc = document.createElement('canvas'); fc.width = AW; fc.height = AH;
+    const fg = fc.getContext('2d', { willReadFrequently: true }); fg.drawImage(foto, 0, 0, AW, AH);
+    const fd = fg.getImageData(Math.round(AW * 0.35), Math.round(AH * 0.9), Math.round(AW * 0.3), Math.round(AH * 0.07)).data;
+    const hr = [], hg = [], hb = [];
+    for (let i = 0; i < fd.length; i += 4) if (haut(fd[i], fd[i + 1], fd[i + 2])) { hr.push(fd[i]); hg.push(fd[i + 1]); hb.push(fd[i + 2]); }
+    // Stofffarbe der Hose (ganze Ebene)
+    const sr = [], sg = [], sb = [];
+    for (let i = 0; i < d.length; i += 16) if (d[i + 3] > 200) { sr.push(d[i]); sg.push(d[i + 1]); sb.push(d[i + 2]); }
+    if (hr.length < 30 || sr.length < 30) { zehenCache.set(k, e); return; }
+    const H0 = [med(hr), med(hg), med(hb)], S0 = [med(sr), med(sg), med(sb)];
+    const ab = (j, f) => Math.hypot(d[j] - f[0], d[j + 1] - f[1], d[j + 2] - f[2]);
+    // Haut ist röter als der Stoff (Rot minus Grün), auch bei beigen Hosen: Stoffrot + Abstand als Grenze
+    const rot = S0[0] - S0[1] + 15;
+    const y0 = Math.max(0, Math.round(H - (4 / e.h) * H));
+    // Zehen: hautfarben wie die Füße im Foto. Dazu ihre Schatten (warm, dunkler), aber nur, wenn sie an Zehen
+    // grenzen. Jeans und dunkle Hosen sind nicht warm und bleiben.
+    const weg = new Uint8Array(W * H);
+    for (let y = y0; y < H; y++) for (let x = 0; x < W; x++) {
+      const j = (y * W + x) * 4;
+      if (d[j + 3] > 0 && haut(d[j], d[j + 1], d[j + 2]) && ab(j, H0) < 70 && d[j] - d[j + 1] >= rot) weg[y * W + x] = 1;
+    }
+    const warm = (j) => d[j + 3] > 0 && d[j] - d[j + 2] > 12 && d[j] >= d[j + 1] - 5 && d[j] - d[j + 1] >= rot - 5;
+    for (let r = 0; r < 6; r++) {
+      const neu = [];
+      for (let y = y0; y < H; y++) for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x;
+        if (weg[i] || !warm(i * 4)) continue;
+        if (weg[i - 1] || weg[i + 1] || (y > y0 && weg[i - W]) || (y < H - 1 && weg[i + W])) neu.push(i);
+      }
+      if (!neu.length) break;
+      for (const i of neu) weg[i] = 1;
+    }
+    let n = 0;
+    for (let i = 0; i < weg.length; i++) if (weg[i]) { d[i * 4 + 3] = 0; n++; }
+    if (!n) { zehenCache.set(k, e); return; }
+    g.putImageData(daten, 0, 0);
+    zehenCache.set(k, { ...e, url: c.toDataURL('image/png') });
+    app.neuZeichnen?.();
+  }).catch((f) => { console.warn('Zehen bleiben', f); zehenCache.set(k, e); });
+  return null;
+}
+
 // Mit eigenem Foto: Foto + fertige Ebenen übereinander (siehe avatar.js)
 function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
   const av = avatarDaten();
@@ -57,7 +144,9 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
   const obenE = !kleid && !auswahl.stecken && auswahl.hose ? ebeneVon(teilMitId(auswahl.oben)) : null;
   const ueberSaum = (ebene) => {
     if (!obenE || !ebene) return '';
-    const weg = (((obenE.saum ?? obenE.y + obenE.h) - 0.6) - ebene.y) / ebene.h * 100;
+    // Regel O13: Wurde der Saum sauber geschnitten (Ecken), beginnt die Hose schon an der höchsten Schnittstelle
+    const ab = Math.min(obenE.saum ?? obenE.y + obenE.h, obenE.saumOben ?? Infinity);
+    const weg = ((ab - 0.6) - ebene.y) / ebene.h * 100;
     return weg > 0 ? `clip-path:inset(${Math.min(100, weg)}% 0 0 0);` : '';
   };
   let bilder = '';
@@ -68,13 +157,15 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
     const teil = teilMitId(auswahl[reihe.id]);
     if (!teil) {
       if (interaktiv && leereReihen.includes(reihe.id)) {
-        return `<button type="button" class="zone zone-leer" style="${flaeche}z-index:20" data-aktion="leere-zone" data-reihe="${reihe.id}">+ ${reihe.kurz}</button>`;
+        return `<button type="button" class="zone zone-leer" style="${flaeche}z-index:20" data-aktion="leere-zone" data-reihe="${reihe.id}"><span class="zone-knopf">+ ${reihe.kurz}</span></button>`;
       }
       return '';
     }
     const anim = animation[reihe.id] ? ` rein-${animation[reihe.id]}` : '';
     // Hosen: auf die Soll-Bundhöhe gesetzt (Regel S7)
-    const e = reihe.id === 'hose' ? hoseAnzeige(teil) : ebeneVon(teil);
+    let e = reihe.id === 'hose' ? hoseAnzeige(teil) : ebeneVon(teil);
+    // Regel F3: mit Schuhen keine gemalten Zehen in der Hose
+    if (e && reihe.id === 'hose' && !kleid && teilMitId(auswahl.schuhe) && e.y + e.h > 85) e = hoseOhneZehen(e, av) || e;
     if (e) {
       let z = reihe.ebene + 1, schnitt = '';
       if (reihe.id === 'oben' && gesteckt) {
@@ -87,15 +178,41 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       // Hautfüllung: deckt die Platzhalter-Kleidung der Figur ab, liegt unter aller Kleidung (die der Hose über der des Oberteils)
       const f = e.fuellung;
       if (f) bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${f.y}%;width:${f.b}%;height:${f.h}%;z-index:${reihe.id === 'hose' ? 1 : 0};${reihe.id === 'hose' ? ueberSaum(f) : ''}">`;
+      // Schnelllösung B1 (21.12., Präsentation): Endet ein kurzes Oberteil über dem Bauch der Figur (Saum über dem Ende
+      // ihres schwarzen Tops), schien dazwischen das schwarze Top durch. Der echte Bauch wird darum ein zweites Mal,
+      // in den Streifen zwischen Saum und Bauchanfang gezogen.
+      const obenB = reihe.id === 'hose' && !kleid && f && av.topSaum != null ? ebeneVon(teilMitId(auswahl.oben)) : null;
+      if (obenB) {
+        const saumO = obenB.saum ?? obenB.y + obenB.h, start = av.topSaum + 0.1;
+        if (saumO < start + 0.3) {
+          // saubere Bauchhaut knapp unter dem Bauchanfang senkrecht in die Lücke gezogen; liegt über der Naht (dort ist
+          // die oberste Zeile der Haut-Ebene dunkel), Hose und Oberteil liegen darüber
+          const zielO = saumO - 1, zielU = start + 0.45, quelleO = start + 0.35, quelleU = start + 0.75;
+          const s = (zielU - zielO) / (quelleU - quelleO), kH = f.h * s, kY = zielO - (quelleO - f.y) * s;
+          const von = (zielO - kY) / kH * 100, bis = (kY + kH - zielU) / kH * 100;
+          bilder += `<img class="av-ebene${anim}" src="${f.url}" alt="" draggable="false" style="left:${f.x}%;top:${kY}%;width:${f.b}%;height:${kH}%;z-index:1;clip-path:inset(${Math.max(0, von)}% 0 ${Math.max(0, bis)}% 0)">`;
+        }
+      }
       // Regel S8: Bauchhaut zwischen Oberteil-Saum und tiefer gesetztem Bund (über der Füllung, unter Hose und Oberteil)
       const obenFuerBauch = reihe.id === 'hose' && !kleid ? ebeneVon(teilMitId(auswahl.oben)) : null;
-      const bauch = obenFuerBauch && e.tief && !gesteckt ? bauchEbene(obenFuerBauch, e) : null;   // haut.js
+      // Schnelllösung B1: der selbst gebaute Bauch (S8) wirkte wie ein Hautklotz; der echte Bauch der Haut-Ebene reicht
+      const bauch = BAUCH_S8 && obenFuerBauch && e.tief && !gesteckt ? bauchEbene(obenFuerBauch, e) : null;   // haut.js
       if (bauch) bilder += `<img class="av-ebene${anim}" src="${bauch.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:1">`;
       // Hände, die über dem Teil liegen: über aller Kleidung, ohne Farbangleich
       let hd = e.haende;
       const obenTeilE = !kleid && reihe.id === 'hose' ? ebeneVon(teilMitId(auswahl.oben)) : null;
       if (hd && obenTeilE) hd = haendeUnterOberteil(hd, obenTeilE) || { ...hd, unter: true };
-      if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:${hd.unter ? 3 : 9}">`;
+      // Regel S12.1 (20.12.): In der Taillenzone liegen die echten Arme aus dem Foto vorne (Umriss von Arm und Taille
+      // nur aus einer Quelle). Nur mit dem eigenen Top der Figur, nicht unter einem Oberteil aus dem Schrank (sonst
+      // lägen nackte Arme über Ärmeln). Darunter übernehmen die Hände der Anprobe, mit weichem Übergang.
+      const arm = reihe.id === 'hose' && !obenTeilE && e.tief && av.shortsOben != null ? armEbene() : null;
+      let handSchnitt = '';
+      if (arm) {
+        const oben = av.shortsOben - 4, unten = e.y + 5;
+        bilder += `<img class="av-ebene${anim}" src="${arm.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:10;-webkit-mask-image:linear-gradient(to bottom,transparent ${oben - 1}%,#000 ${oben}%,#000 ${unten - 1.5}%,transparent ${unten}%);mask-image:linear-gradient(to bottom,transparent ${oben - 1}%,#000 ${oben}%,#000 ${unten - 1.5}%,transparent ${unten}%)">`;
+        if (hd) handSchnitt = `clip-path:inset(${Math.max(0, ((unten - 1.5) - hd.y) / hd.h * 100)}% 0 0 0);`;
+      }
+      if (hd) bilder += `<img class="av-ebene${anim}" src="${hd.url}" alt="" draggable="false" style="left:${hd.x}%;top:${hd.y}%;width:${hd.b}%;height:${hd.h}%;z-index:${hd.unter ? 3 : 9};${handSchnitt}">`;
     } else if (reihe.id === 'schuhe') {
       // Regel F1 (schuhe.js): jeder Schuh einzeln auf seinen Fuß, Schaft am Bein. Ebene 2: über Haut und Füßen,
       // unter der Hose (z 3), damit lange Hosen über den Schuh fallen.
@@ -103,13 +220,18 @@ function avatarFigurHTML(auswahl, { interaktiv, animation, leereReihen }) {
       // Unter einer langen Hose steckt der Schaft in der Hose: nur was unter dem Saum liegt, ist zu sehen
       // (sonst sieht man ihn im Spalt zwischen den Hosenbeinen)
       const hoseE = !kleid ? hoseAnzeige(teilMitId(auswahl.hose)) : null;
-      const saumHose = hoseE ? hoseE.y + hoseE.h - 2.5 : 0;
+      const saumHose = hoseE ? Math.min(hoseE.y + hoseE.h - 2.5, (hosenSaum(hoseE) ?? Infinity) - 0.5) : 0;
       const schnittS = saumHose > 0 ? `clip-path:inset(${saumHose}% 0 0 0);` : '';
       if (sc) bilder += `<img class="av-ebene${anim}" src="${sc.url}" alt="" draggable="false" style="left:0;top:0;width:100%;height:100%;z-index:2;${schnittS}">`;
     } else if (interaktiv && avatarKannAnziehen(teil.kategorie)) {
       // noch nicht an dir angezogen: kleines Vorschaubild mit Hinweis
       const laeuft = avatarStatus(teil.id);
-      bilder += `<div class="av-fehlt${anim}" style="${flaeche}z-index:6"><img src="${teil.bild}" alt="" draggable="false"><span>${laeuft ? 'wird angezogen …' : 'noch nicht angezogen'}</span></div>`;
+      // Während der Anprobe: Balken mit Prozent und Restzeit (avatar.js frischt ihn auf, ohne neu zu zeichnen)
+      const f = laeuft ? anprobeFortschritt(teil.id) : null;
+      const unterschrift = f
+        ? `<div class="av-laden" data-teil="${teil.id}"><span class="av-laden-titel">wird angezogen</span><div class="av-balken"><i style="width:${f.prozent}%"></i></div><span class="av-laden-text">${f.text}</span></div>`
+        : `<span>noch nicht angezogen</span>`;
+      bilder += `<div class="av-fehlt${anim}" style="${flaeche}z-index:6"><img src="${teil.bild}" alt="" draggable="false">${unterschrift}</div>`;
     }
     if (!interaktiv) return '';
     return `<button type="button" class="zone tippflaeche" style="${flaeche}z-index:${20 - reihe.ebene}" data-aktion="auswahl" data-reihe="${reihe.id}" aria-label="${reihe.titel} auswählen"></button>`;
@@ -136,7 +258,7 @@ export function figurHTML(auswahl, { interaktiv = false, animation = {}, leereRe
 
     if (!teil) {
       if (interaktiv && leereReihen.includes(reihe.id)) {
-        return `<button type="button" class="zone zone-leer" style="${flaeche}z-index:20" data-aktion="leere-zone" data-reihe="${reihe.id}">+ ${reihe.kurz}</button>`;
+        return `<button type="button" class="zone zone-leer" style="${flaeche}z-index:20" data-aktion="leere-zone" data-reihe="${reihe.id}"><span class="zone-knopf">+ ${reihe.kurz}</span></button>`;
       }
       return '';
     }

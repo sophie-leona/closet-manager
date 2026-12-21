@@ -12,7 +12,9 @@ export const MERKMALE = {
     { id: 'laenge', titel: 'Länge', werte: [['kurz', 'Shorts'], ['dreiviertel', '3/4'], ['knoechel', 'Knöchellang'], ['boden', 'Bodenlang']] },
   ],
   oberteile: [
-    { id: 'laenge', titel: 'Länge', werte: [['crop', 'Crop'], ['normal', 'Normal lang'], ['lang', 'Lang']] },
+    // Länge am Körper (20.12.): wo das Teil an der Figur endet. Ein flaches Foto verrät nicht, wie stark ein
+    // Teil sich dehnt (Ripp-Tanktop), darum wird die Länge in der Bestätigung angetippt (vorausgewählt = gemessen).
+    { id: 'laenge', titel: 'Länge', werte: [['crop', 'Crop'], ['nabel', 'Bis Nabel'], ['huefte', 'Bis Hüfte'], ['po', 'Über den Po']] },
     { id: 'aermel', titel: 'Ärmel', werte: [['ohne', 'Ärmellos'], ['kurz', 'Kurzarm'], ['halb', 'Halbarm'], ['lang', 'Langarm']] },
     { id: 'weite', titel: 'Weite', werte: [['eng', 'Eng'], ['normal', 'Gerade'], ['oversized', 'Oversized']] },
   ],
@@ -21,6 +23,13 @@ MERKMALE.jacken = MERKMALE.oberteile;
 MERKMALE.kleider = null;
 
 export const hatSteckbrief = (teil) => !!MERKMALE[teil?.kategorie];
+// Ältere Oberteile hatten Normal/Lang als Länge: auf die neuen Werte abbilden (ohne Speichern)
+const ALTE_LAENGE = { normal: 'huefte', lang: 'po' };
+function altAbbilden(teil) {
+  const sb = teil?.steckbrief;
+  if (!sb || teil.kategorie === 'hosen') return;
+  for (const t of [sb.werte, sb.gemessen]) if (t && ALTE_LAENGE[t.laenge]) t.laenge = ALTE_LAENGE[t.laenge];
+}
 // Röcke haben kein Bein (und keinen Schritt, an dem sich die Bundhöhe messen ließe)
 const merkmaleFuer = (teil) => {
   const m = MERKMALE[teil?.kategorie];
@@ -32,7 +41,7 @@ const GRENZEN = {
   bundHoch: 0.34, bundMitte: 0.27,          // Leibhöhe (Bund bis Schritt) : Gesamtlänge
   beinSkinny: 0.7, beinGerade: 0.95, beinWeit: 1.2, baggyOberschenkel: 0.7, // Saum : Oberschenkel je Bein
   hoseKurz: 1.0, hoseDreiviertel: 1.55, hoseKnoechel: 1.85,                 // Länge : Bundbreite
-  topCrop: 1.15, topNormal: 2.1,           // Länge : Körperbreite
+  topCrop: 1.15, topNabel: 1.45, topHuefte: 2.3,   // Länge : Körperbreite (nur Vorschlag, die Person bestätigt)
   aermelKurz: 0.75, aermelHalb: 1.1,         // Ärmelkante : Körperbreite
   weiteOversized: 0.85, weiteEng: 0.58,     // Körperbreite : Länge
 };
@@ -87,7 +96,7 @@ export async function steckbriefMessen(teil) {
     z.laengeZuKoerper = L / Math.max(1, koerper);
     z.aermel = aermelEnde > oben ? Math.hypot(aermelEnde - oben, (breitMax - koerper) / 2) / Math.max(1, koerper) : 0;
     z.koerperZuLaenge = koerper / Math.max(1, L);
-    w.laenge = z.laengeZuKoerper < GRENZEN.topCrop ? 'crop' : z.laengeZuKoerper < GRENZEN.topNormal ? 'normal' : 'lang';
+    w.laenge = z.laengeZuKoerper < GRENZEN.topCrop ? 'crop' : z.laengeZuKoerper < GRENZEN.topNabel ? 'nabel' : z.laengeZuKoerper < GRENZEN.topHuefte ? 'huefte' : 'po';
     w.aermel = !z.aermel ? 'ohne' : z.aermel < GRENZEN.aermelKurz ? 'kurz' : z.aermel < GRENZEN.aermelHalb ? 'halb' : 'lang';
     w.weite = z.koerperZuLaenge >= GRENZEN.weiteOversized ? 'oversized' : z.koerperZuLaenge < GRENZEN.weiteEng ? 'eng' : 'normal';
   }
@@ -105,6 +114,7 @@ export async function steckbriefSichern(teil) {
 // C: Chips. Ein Tipp schaltet zum nächsten Wert. Korrigierte Werte sind markiert.
 // veraltet: Die Ebene an der Figur wurde mit einem anderen Schnitt angezogen → Knopf zum neu Anziehen
 export function steckbriefHTML(teil, { veraltet = false, laeuft = false } = {}) {
+  altAbbilden(teil);
   const m = merkmaleFuer(teil), sb = teil?.steckbrief;
   if (!m || !sb) return '';
   return `
@@ -126,6 +136,7 @@ export function steckbriefHTML(teil, { veraltet = false, laeuft = false } = {}) 
 
 // Nächster Wert für ein Merkmal. Gibt true zurück, wenn sich etwas geändert hat.
 export async function merkmalWeiter(teil, merkmal) {
+  altAbbilden(teil);
   const m = merkmaleFuer(teil)?.find((x) => x.id === merkmal);
   if (!m || !teil.steckbrief) return false;
   const ids = m.werte.map(([id]) => id);
@@ -136,4 +147,4 @@ export async function merkmalWeiter(teil, merkmal) {
 
 // Für das Leitbild: gilt ein Wert, der vom Gemessenen abweicht? (Dann nicht der Messung, sondern dem Wert folgen)
 export const korrigiert = (teil, merkmal) => !!teil?.steckbrief && teil.steckbrief.werte[merkmal] !== teil.steckbrief.gemessen[merkmal];
-export const wert = (teil, merkmal) => teil?.steckbrief?.werte?.[merkmal] ?? null;
+export const wert = (teil, merkmal) => { altAbbilden(teil); return teil?.steckbrief?.werte?.[merkmal] ?? null; };

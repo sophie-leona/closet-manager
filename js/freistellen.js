@@ -3,7 +3,7 @@
 // (Haut, Hände und andere Kleidung werden dann weggelassen).
 import { erkennen, freistellMaske, artErkennen } from './ki.js';
 import { ladeBild, zuschneiden } from './bild.js';
-import { feinschnitt, abstimmen, formErkennen, farbeErkennen } from './schnitt.js';
+import { feinschnitt, abstimmen, formErkennen, farbeErkennen, hintergrundAbschaelen } from './schnitt.js';
 import { protokoll } from './hinzufuegen.js';
 import { produktfoto, formIdealisieren } from './produktfoto.js';
 
@@ -53,9 +53,14 @@ export async function freistellen(quelle, { glaetten = true } = {}) {
   const haut = new Uint8Array(N);
   for (const name of MENSCH) { const mm = masken[name]; if (mm) for (let i = 0; i < N; i++) if (mm[i] > 127) haut[i] = 1; }
   // Genaue Kanten von der Freistell-KI; klappt das nicht (z. B. zu wenig Speicher), der bisherige Farbvergleich
+  let hintenF1 = null;
   try {
     protokoll('Kanten genau ausschneiden');
     const alpha = await freistellMaske(leinwand);
+    // Regel F1: Schritt 1 ist immer ein sauberer weißer Hintergrund – erst Untergrund (Decke, Schatten) abschälen
+    const f1 = hintergrundAbschaelen(daten.data, alpha, W, H);
+    hintenF1 = f1.hinten;
+    console.info('F1 Hintergrund abgeschält', (f1.entfernt * 100).toFixed(1) + ' %');
     const genau = abstimmen(daten.data, alpha, maske, haut, getragen, W, H);
     maske.set(genau);
   } catch (e) {
@@ -66,9 +71,11 @@ export async function freistellen(quelle, { glaetten = true } = {}) {
   if (glaetten) {
     try {
       protokoll('glätten');
+      // Weißabgleich am echten Hintergrund aus F1 (sonst an der Schätzung der Kleidungs-KI)
       const hg = masken.Background, hinten = new Uint8Array(N);
-      if (hg) for (let i = 0; i < N; i++) hinten[i] = hg[i] > 127 && !haut[i] ? 1 : 0;
-      const info = produktfoto(daten.data, W, H, hg ? hinten : null);
+      if (hintenF1) for (let i = 0; i < N; i++) hinten[i] = hintenF1[i] && !haut[i] ? 1 : 0;
+      else if (hg) for (let i = 0; i < N; i++) hinten[i] = hg[i] > 127 && !haut[i] ? 1 : 0;
+      const info = produktfoto(daten.data, W, H, hintenF1 || hg ? hinten : null);
       console.info('Produktfoto', info);
     } catch (e) { console.warn('Glätten übersprungen', e); }
   }

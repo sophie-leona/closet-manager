@@ -213,6 +213,49 @@ function weich(a, W, H) {
 // ---------- 1b. Abstimmung: Freistell-KI + Kleidungs-KI ----------
 // alpha: Deckkraft der Freistell-KI (genaue Kanten). seg: grobe Maske der Kleidungs-KI (weiß, was Kleidung ist).
 // Schreibt den fertigen Alphakanal und entfärbte Ränder in p und gibt die 0/1-Maske des Teils zurück.
+// Regel F1 (20.12.): Hintergrund abschälen. Die Freistell-KI hält bei unruhigem Untergrund (zerknitterte Decke)
+// Teile davon für das Motiv. Darum: Farbe des freien Hintergrunds am Bildrand messen und von außen alles abschälen,
+// was diese Farbe hat – oder (nur wenn sich das Teil im Farbton klar vom Hintergrund unterscheidet) deren Schatten:
+// Farbton deutlich näher am Hintergrund als am Teil. Nur von außen, damit Aufdrucke innen erhalten bleiben.
+// Setzt alpha dort auf 0 und gibt die Hintergrund-Maske zurück (für den Weißabgleich beim Glätten).
+export function hintergrundAbschaelen(p, alpha, W, H) {
+  const N = W * H, rand = Math.round(Math.min(W, H) * 0.05);
+  const probe = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (x >= rand && x < W - rand && y >= rand && y < H - rand) continue;
+    const i = y * W + x; if (alpha[i] < 30) probe.push(i);
+  }
+  const hinten = new Uint8Array(N);
+  if (probe.length < 50) { for (let i = 0; i < N; i++) hinten[i] = alpha[i] < 128 ? 1 : 0; return { hinten, entfernt: 0 }; }
+  const med = (a) => a.sort((x, y) => x - y)[a.length >> 1];
+  const bg = [0, 1, 2].map((k) => med(probe.map((i) => p[i * 4 + k])));
+  const chr = (r, g, b) => { const s = r + g + b + 1; return [r / s, g / s]; };
+  const cb = chr(bg[0], bg[1], bg[2]), bgL = (bg[0] + bg[1] + bg[2]) / 3;
+  const tr = [], tg = [];
+  for (let i = 0; i < N; i += 5) if (alpha[i] > 240) { const q = chr(p[i * 4], p[i * 4 + 1], p[i * 4 + 2]); tr.push(q[0]); tg.push(q[1]); }
+  const ct = tr.length ? [med(tr), med(tg)] : cb;
+  const schatten = Math.hypot(ct[0] - cb[0], ct[1] - cb[1]) > 0.03;
+  const wieHinten = (i) => {
+    const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2];
+    if (Math.hypot(r - bg[0], g - bg[1], b - bg[2]) < 70) return true;
+    if (!schatten) return false;
+    const L = (r + g + b) / 3; if (L < 25 || L > bgL * 1.1) return false;
+    const q = chr(r, g, b);
+    return Math.hypot(q[0] - cb[0], q[1] - cb[1]) < 0.6 * Math.hypot(q[0] - ct[0], q[1] - ct[1]);
+  };
+  const stapel = [];
+  for (let i = 0; i < N; i++) if (alpha[i] < 128) { hinten[i] = 1; stapel.push(i); }
+  let entfernt = 0;
+  while (stapel.length) {
+    const j = stapel.pop(), x = j % W;
+    for (const k of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W]) {
+      if (k >= 0 && k < N && !hinten[k] && wieHinten(k)) { hinten[k] = 1; stapel.push(k); entfernt++; }
+    }
+  }
+  for (let i = 0; i < N; i++) if (hinten[i]) alpha[i] = 0;
+  return { hinten, entfernt: entfernt / N, bg };
+}
+
 export function abstimmen(p, alpha, seg, haut, getragen, W, H) {
   const N = W * H;
   const a = Uint8Array.from(alpha);
@@ -358,13 +401,16 @@ export function farbname(L, a, b) {
   const C = Math.hypot(a, b);
   let h = (Math.atan2(b, a) * 180) / Math.PI; if (h < 0) h += 360;
   const warm = h > 40 && h < 110;
+  // sehr dunkel, aber deutlich blau getönt (dunkles Denim): Blau, nicht Schwarz. Anthrazit/Schwarz liegen woanders im Farbton.
+  if (L < 24 && h >= 200 && h < 300 && C >= 4.5) return 'blau';
   if (L < 24 && C < 25) return 'schwarz';
   // Jeans und andere gedeckte Blautöne haben wenig Farbsättigung, sind aber trotzdem blau
   if (h >= 180 && h < 290 && C >= 5) return L > 45 ? 'hellblau' : 'blau';
   // Unbunt (auch leicht warm getöntes Weiß durch Raumlicht)
   if (C < 8 || (L > 74 && warm && C < 15)) {
-    if (L >= 83) return 'weiss';
-    if (L < 30) return 'schwarz';
+    if (L >= 91) return 'weiss';   // 20.12.: vorher 83 – hellgrau melierte Tops (L ~88) wurden Weiß; echtes Weiß liegt bei ~95
+    if (L < 24) return 'schwarz';
+    if (L < 40) return 'anthrazit';   // sehr dunkle, fast farblose Teile (z. B. dunkle Vintage-Waschung), 20.12.
     return 'grau';
   }
   if (h >= 40 && h < 100) {

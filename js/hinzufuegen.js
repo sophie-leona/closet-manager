@@ -1,4 +1,7 @@
-// „+ Hinzufügen": Foto → Ausschneiden und Erkennen → direkt gespeichert (Ändern danach möglich). Wird auch zum Bearbeiten benutzt.
+// „+ Hinzufügen": Foto → Ausschneiden und Erkennen → Bestätigen (Erkanntes ist vorausgewählt) → gespeichert. Wird auch zum Bearbeiten benutzt.
+// 20.12.: Vorher wurde ohne Rückfrage gespeichert, und ein über „+ Oberteil" geöffnetes Fenster überschrieb das
+// KI-Ergebnis (eine Hose wurde so als Oberteil angezogen). Jetzt gewinnt die KI, und jedes Teil wird kurz bestätigt,
+// bevor die Anprobe (ca. 5 Min.) startet.
 import { zustand, app, teilMitId, neueId, farbeMitId } from './zustand.js';
 import { KATEGORIEN, FARBEN, TEXTE } from './einstellungen.js';
 import { freistellen } from './freistellen.js';
@@ -72,6 +75,7 @@ function einordnenHTML() {
       <div class="vorschau"><img src="${s.bild}" alt=""></div>
       ${s.bearbeitenId ? fotoLookHTML(s.bearbeitenId) : `<button type="button" class="link" data-aktion="nochmal">↺ ${TEXTE.nochmal}</button>`}
       ${s.bearbeitenId ? schnittHTML(s.bearbeitenId) : ''}
+      ${!s.bearbeitenId ? `<p class="pruef-hinweis">${pruefHinweis()}</p>` : ''}
       <h2>${TEXTE.wasIstDas}</h2>
       <div class="kacheln">
         ${KATEGORIEN.map((k) => `
@@ -79,6 +83,8 @@ function einordnenHTML() {
             <span class="symbol">${k.symbol}</span><span>${k.einzahl}</span>
           </button>`).join('')}
       </div>
+      ${bundWahlHTML()}
+      ${laengeWahlHTML()}
       <h2>${TEXTE.farbe}: <span class="farbname">${f.name}</span></h2>
       <div class="farben">
         ${FARBEN.map((x) => `
@@ -89,10 +95,42 @@ function einordnenHTML() {
     </div>
     <div class="schritt-unten">
       <button type="button" class="knopf haupt breit" data-aktion="speichern" ${s.kategorie ? '' : 'disabled'}>
-        ${s.bearbeitenId ? TEXTE.aenderungenSpeichern : TEXTE.teilSpeichern}
+        ${s.bearbeitenId ? TEXTE.aenderungenSpeichern : TEXTE.passtSpeichern}
       </button>
     </div>
   </div>`;
+}
+
+// Hinweis über der Bestätigung: was erkannt wurde; widerspricht es dem Feld, über das das Fenster geöffnet wurde, wird das gesagt
+function pruefHinweis() {
+  const name = (id) => KATEGORIEN.find((x) => x.id === id)?.einzahl || '';
+  if (s.vorKategorie && s.erkannt && s.vorKategorie !== s.erkannt) return TEXTE.pruefWiderspruch(name(s.erkannt), name(s.vorKategorie));
+  return TEXTE.pruefText;
+}
+
+// Regel S9 (20.12.): Bundhöhe gehört zur Bestätigung wie Kategorie und Farbe (vorausgewählt = gemessen).
+// Im flachen Foto sehen Low und Mid fast gleich aus, darum hat die Person hier das letzte Wort.
+const BUND_WAHL = [['low', 'Low Waist'], ['mid', 'Mid Waist'], ['high', 'High Waist']];
+function bundWahlHTML() {
+  if (s.bearbeitenId || s.kategorie !== 'hosen') return '';
+  const w = s.bund || 'mid';
+  return `
+      <h2>Bundhöhe</h2>
+      <div class="bund-wahl">
+        ${BUND_WAHL.map(([id, name]) => `<button type="button" class="bund-knopf ${id === w ? 'gewaehlt' : ''}" data-bund="${id}" aria-pressed="${id === w}">${name}</button>`).join('')}
+      </div>`;
+}
+
+// Länge von Oberteilen (20.12.): wo endet das Teil am Körper? Vorausgewählt = gemessen, die Person bestätigt.
+const LAENGE_WAHL = [['crop', 'Crop'], ['nabel', 'Bis Nabel'], ['huefte', 'Bis Hüfte'], ['po', 'Über den Po']];
+function laengeWahlHTML() {
+  if (s.bearbeitenId || (s.kategorie !== 'oberteile' && s.kategorie !== 'jacken')) return '';
+  const w = s.laenge || 'huefte';
+  return `
+      <h2>Länge</h2>
+      <div class="bund-wahl">
+        ${LAENGE_WAHL.map(([id, name]) => `<button type="button" class="bund-knopf laenge-knopf ${id === w ? 'gewaehlt' : ''}" data-laenge="${id}" aria-pressed="${id === w}">${name}</button>`).join('')}
+      </div>`;
 }
 
 // Schnitt-Steckbrief als Chips (Tippen = nächster Wert)
@@ -210,11 +248,20 @@ async function fotoVerarbeiten(datei) {
     s.getragen = ergebnis.getragen;
     s.form = ergebnis.form;
     s.anpassung = { ...STANDARD_ANPASSUNG };
-    s.kategorie = s.vorKategorie || ergebnis.kategorie;
+    // Die Erkennung gewinnt; das Feld, über das das Fenster geöffnet wurde, gilt nur, wenn nichts erkannt wurde
+    s.erkannt = ergebnis.kategorie || null;
+    s.kategorie = ergebnis.kategorie || s.vorKategorie;
+    s.bund = null;
+    s.laenge = null;
+    if (s.kategorie === 'oberteile' || s.kategorie === 'jacken') {
+      try { s.laenge = (await steckbriefMessen({ bild: s.bild, kategorie: s.kategorie }))?.werte?.laenge || null; } catch (f) { console.warn('Länge nicht gemessen', f); }
+    }
+    if (s.kategorie === 'hosen') {
+      try { s.bund = (await steckbriefMessen({ bild: s.bild, kategorie: 'hosen', form: s.form || 'hose' }))?.werte?.bund || null; } catch (f) { console.warn('Bund nicht gemessen', f); }
+    }
     protokoll(null);
-    // Alles wurde automatisch erkannt: direkt speichern (Ändern geht danach über „Ändern“)
-    await speichern();
-    return;
+    // Erkanntes ist vorausgewählt, der Nutzer bestätigt mit „Passt“ (oder ändert vorher Kategorie/Farbe)
+    s.schritt = 'einordnen';
   } catch (fehler) {
     console.error(fehler);
     protokoll(null);
@@ -245,6 +292,10 @@ async function speichern() {
   const teil = { id: neueId(), look: 1, bild: s.bild, kategorie: s.kategorie, form: s.form || null, farbe: s.farbe, getragen: !!s.getragen, anpassung: s.anpassung, datum: Date.now() };
   // A: Schnitt messen, bevor es an die Figur geht (das Leitbild richtet sich danach)
   try { teil.steckbrief = await steckbriefMessen(teil); } catch (f) { console.warn('Steckbrief nicht gemessen', f); }
+  // Bestätigte Bundhöhe gilt (Regel S9)
+  if (teil.kategorie === 'hosen' && s.bund && teil.steckbrief?.werte) teil.steckbrief.werte.bund = s.bund;
+  // Bestätigte Länge gilt (Oberteile, 20.12.)
+  if ((teil.kategorie === 'oberteile' || teil.kategorie === 'jacken') && s.laenge && teil.steckbrief?.werte) teil.steckbrief.werte.laenge = s.laenge;
   zustand.teile.push(teil);
   s.letzteId = teil.id;
   s.schritt = 'fertig';
@@ -283,7 +334,25 @@ export function start() {
         x.setAttribute('aria-pressed', an);
       });
       if (s.kategorie !== 'hosen') s.form = null;
+      else if (!s.form) s.form = 'hose';
+      if (!s.bearbeitenId) zeichnen();   // Bundhöhe ein- oder ausblenden
       return;
+    }
+    if (k.dataset.laenge) {
+      s.laenge = k.dataset.laenge;
+      el.querySelectorAll('.laenge-knopf').forEach((x) => {
+        const an = x === k;
+        x.classList.toggle('gewaehlt', an);
+        x.setAttribute('aria-pressed', an);
+      });
+    }
+    if (k.dataset.bund) {
+      s.bund = k.dataset.bund;
+      el.querySelectorAll('.bund-knopf:not(.laenge-knopf)').forEach((x) => {
+        const an = x === k;
+        x.classList.toggle('gewaehlt', an);
+        x.setAttribute('aria-pressed', an);
+      });
     }
     if (k.dataset.farbe) {
       s.farbe = k.dataset.farbe;

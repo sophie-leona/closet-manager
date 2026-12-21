@@ -20,7 +20,7 @@
 //      Hüfte, wenn die Hose flach gelegt direkt unter dem Bund ausladend liegt). Gilt nach außen, nie nach innen.
 //   5. Reste fallen nicht auf: Weil die Fläche die Farbe der Hose hat, verschwindet ein übrig gebliebener
 //      Rand im Ergebnis, statt als graue Kante zu stehen.
-import { AW, AH, platzhalterMasken, avatarDaten } from './avatar.js';
+import { AW, AH, platzhalterMasken, avatarDaten, BUND_ANTEIL, BUND_BOGEN } from './avatar.js';
 import { wert, korrigiert } from './steckbrief.js';
 
 // Regel S (Schnitt-Steckbrief, 19.12.): Der beim Einlesen gemessene und ggf. per Chip korrigierte Steckbrief steuert
@@ -32,6 +32,9 @@ import { wert, korrigiert } from './steckbrief.js';
 const BUND_HOEHE = { high: -0.03, mid: 0, low: 0.025 };
 const BEIN_WEITE = { skinny: 0.75, gerade: 0.9, weit: 1.1, ausgestellt: 1.1, baggy: 1.25 };
 const TOP_LAENGE = { crop: 0.75, normal: 1, lang: 1.25 };
+// Länge am Körper (20.12.): Saum als Anteil der Strecke Schulter → Schritt der Figur. Gilt für jede Figur gleich.
+// Kalibriert an der Standardfigur: ihr eigenes enges Tanktop endet bei 0,73 (Sophie: so soll ein normales Top sitzen).
+export const TOP_ANTEIL = { crop: 0.42, nabel: 0.6, huefte: 0.75, po: 0.93 };
 const TOP_WEITE = { eng: 0.95, normal: 1, oversized: 1.18 };
 const AERMEL_LAENGE = { ohne: 0, kurz: 0.07, halb: 0.14, lang: 0.3 };  // getragen, in Bühnenhöhe
 const umrechnen = (teil, merkmal, tabelle) => korrigiert(teil, merkmal)
@@ -294,14 +297,26 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   // Regel O1/O2: Saum auf der Bühne
   const f = (koerperFig * FLACH_ZU_VORN) / koerperFoto;
   const schulter = tO * sy;
-  const saum = Math.min(schulter + L * f * umrechnen(teil, 'laenge', TOP_LAENGE), schritt * sy - AH * 0.012);
+  // Länge am Körper (20.12.): angetippte bzw. gemessene Länge statt Schätzung aus der Flachbreite (die täuscht bei
+  // dehnbaren Teilen). Ohne Wert (sehr alte Teile) gilt die alte Schätzung (O1).
+  const anteil = TOP_ANTEIL[wert(teil, 'laenge')];
+  let saum = Math.min(anteil != null ? schulter + anteil * (schritt * sy - schulter) : schulter + L * f * umrechnen(teil, 'laenge', TOP_LAENGE), schritt * sy - AH * 0.012);
+  // Regel O10 (21.12.): Ein Oberteil „Bis Hüfte“ oder „Über den Po“ wird über der Hose getragen und reicht immer
+  // mindestens knapp unter die tiefste Stelle eines Low-Bunds (Mitte des Bogens, S9). Sonst blieb zwischen Saum und
+  // tief sitzender Jeans ein flacher Hautstreifen (weißes T-Shirt + dunkle Jeans). Crop und Bis Nabel bleiben kurz.
+  const mk = figur?.marken;
+  if (anteil != null && ['huefte', 'po'].includes(wert(teil, 'laenge')) && mk?.taille != null && mk.schritt > mk.taille) {
+    const lowMitte = (mk.taille + BUND_ANTEIL.low * (mk.schritt - mk.taille) + BUND_BOGEN.low / 2 + 0.6) / 100 * AH;
+    saum = Math.min(Math.max(saum, lowMitte), schritt * sy - AH * 0.012);
+  }
   // Die KI macht Oberteile etwas kürzer als das Leitbild (gemessen 19.12.: ca. 4 % der Höhe). Darum geht die Fläche
   // um VORLAUF über den Ziel-Saum hinaus; die fertige Ebene wird danach genau am Ziel-Saum abgeschnitten (O6).
   const flaecheBis = Math.min(saum + AH * VORLAUF, schritt * sy - AH * 0.005);
   const platzSaum = tU * sy;
-  const verlaengern = saum >= platzSaum + AH * 0.01;
-  // Auf Crop umgetippt: kein Verlängern, die Ebene wird nach der Anprobe am Saum gekappt
-  const kuerzen = !verlaengern && korrigiert(teil, 'laenge');
+  // Mit Länge am Körper wird immer bis zum Saum vorgegeben (die KI malt ohne Vorgabe gern ein Crop-Top, 6 Tests 20.12.),
+  // kürzer als das Platzhalter-Top heißt Kürzen
+  const verlaengern = anteil != null ? saum >= platzSaum - AH * 0.01 : saum >= platzSaum + AH * 0.01;
+  const kuerzen = !verlaengern && (anteil != null || korrigiert(teil, 'laenge'));
 
   // Regel O7: Ärmel im Foto messen. Ärmelzeilen = mindestens 1,3-mal so breit wie der Körper (obere Hälfte); die breitere Brust eines Tanktops zählt nicht.
   let aermelEnde = -1, breitMax = 0;
@@ -361,6 +376,17 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   const c = leinwand(AW, AH), g2 = c.getContext('2d');
   g2.drawImage(bild, 0, 0, AW, AH);
   g2.filter = 'blur(0.8px)'; g2.drawImage(glatt, 0, 0); g2.filter = 'none';
+  // Ausschnitt frei (20.12.): Das eingefärbte Platzhalter-Top hat den Ausschnitt der Figur. Hat das Teil einen tieferen
+  // Ausschnitt, malte die KI halb den einen, halb den anderen (Hautfleck unter dem Hals). Die KI kann Stoff gut
+  // hinzumalen, aber schlecht wegnehmen. Darum bleibt die Halsgegend Haut, den Ausschnitt malt die KI aus dem Foto.
+  if (hell) {
+    const haut = figur?.koerper?.haut || [196, 152, 122];
+    const hc = leinwand(AW, AH), hg = hc.getContext('2d');
+    hg.fillStyle = `rgb(${haut[0]},${haut[1]},${haut[2]})`;
+    hg.beginPath(); hg.ellipse(mitte, schulter, koerperFig * 0.34, (platzSaum - schulter) * 0.42, 0, 0, Math.PI * 2); hg.fill();
+    hg.globalCompositeOperation = 'destination-in'; hg.drawImage(glatt, 0, 0);
+    g2.filter = 'blur(3px)'; g2.drawImage(hc, 0, 0); g2.filter = 'none';
+  }
   // Regel O7: anliegende Ärmel über die Oberarme
   const armeOben = new Uint8Array(mb * mh), armeUnten = new Uint8Array(mb * mh);
   for (const k of ['Left-arm', 'Right-arm']) {
@@ -384,7 +410,9 @@ export async function oberteilLeitbild(teil, figur = avatarDaten(), { kontrast =
   if (kontrast && verlaengern) {
     const sh = leinwand(mb, mh), shg = sh.getContext('2d');
     const sd = shg.createImageData(mb, mh);
-    for (const k of ['Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i] && Math.floor(i / mb) * sy > flaecheBis) { sd.data[i * 4] = 205; sd.data[i * 4 + 1] = 200; sd.data[i * 4 + 2] = 192; sd.data[i * 4 + 3] = 255; } }
+    // Gegenfarbe zum Oberteil (20.12.): fest Hellbeige war bei hellen Tops fast die Stofffarbe, Top und Shorts verliefen
+    const [r0, g0, b0] = (fr + fg2 + fb) / 3 > 150 ? [95, 92, 88] : [205, 200, 192];
+    for (const k of ['Pants', 'Skirt', 'Belt']) { const m = masken[k]; if (m) for (let i = 0; i < mb * mh; i++) if (m[i] && Math.floor(i / mb) * sy > flaecheBis) { sd.data[i * 4] = r0; sd.data[i * 4 + 1] = g0; sd.data[i * 4 + 2] = b0; sd.data[i * 4 + 3] = 255; } }
     shg.putImageData(sd, 0, 0);
     g2.filter = 'blur(1px)'; g2.drawImage(sh, 0, 0, AW, AH); g2.filter = 'none';
   }
